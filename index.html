@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.25.1';
+const APP_VERSAO = '21.25.2';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -7874,12 +7874,17 @@ let presQrInstances = {};
 // Calcula o ISO (yyyy-mm-dd) de uma data dd/mm dentro de uma semana da escala, cobrindo o caso
 // de a semana virar o ano (ex: última semana de dezembro que entra em janeiro) — mesma lógica
 // já usada em ddmmParaISO() para não desalinhar o ano quando a semana "vaza" de mês.
+// Ano correto de um dia/mês que pertence à semana de um mês vizinho: só vira o ano de verdade
+// em dez→jan (ou jan→dez). Nov. dentro de uma escala de dezembro (ex.: 30/11) continua no mesmo ano.
+function _anoDaDataVizinha(mesDia, mesLink, anoLink){
+  if(mesDia - mesLink > 6) return anoLink - 1;
+  if(mesLink - mesDia > 6) return anoLink + 1;
+  return anoLink;
+}
 function _isoDaDataSemanaPresenca(ddmm, mesSelZeroBased, anoSel){
   const [dd,mm] = ddmm.split('/');
   const mesNum = parseInt(mm); // 1-based
-  let ano = anoSel;
-  if(mesNum < (mesSelZeroBased+1) && (mesSelZeroBased+1) >= 11) ano = anoSel+1;
-  else if(mesNum > (mesSelZeroBased+1) && (mesSelZeroBased+1) <= 2) ano = anoSel-1;
+  const ano = _anoDaDataVizinha(mesNum, mesSelZeroBased+1, anoSel);
   return `${ano}-${mm.padStart(2,'0')}-${dd.padStart(2,'0')}`;
 }
 
@@ -15721,11 +15726,27 @@ window.toggleDataPresenca = async function(i){
   const mesNum = parseInt(mm); // 1-based
   const mesLinkNum = (ctx.mesIdx!=null ? ctx.mesIdx : 0) + 1; // 1-based, mês do link
   let ano = ctx.anoMesKey || parseInt((ctx.mesKey||'').match(/(\d{4})$/)?.[1]) || new Date().getFullYear();
-  if(mesNum < mesLinkNum && mesLinkNum >= 11) ano += 1;       // semana de dez. que vira janeiro
-  else if(mesNum > mesLinkNum && mesLinkNum <= 2) ano -= 1;   // (simétrico, por segurança)
+  const anoAntigo = (mesNum < mesLinkNum && mesLinkNum >= 11) ? ano+1 : ((mesNum > mesLinkNum && mesLinkNum <= 2) ? ano-1 : ano); // regra antiga (errada p/ 30/11 em dezembro)
+  ano = _anoDaDataVizinha(mesNum, mesLinkNum, ano);
   const docId = chavePresenca(`${ano}-${mm}-${dd}`, ctx.horario);
   let jaSalvo = {};
   try{ const d = await getDoc(doc(db,'presencas',docId)); jaSalvo = _prLer(d, docId); }catch(e){}
+
+  // Recupera marcações que, pelo erro de ano da versão anterior, foram gravadas no ano errado
+  // (ex.: 30/11 de dezembro gravado como 2027) — copia para o dia certo sem apagar nada.
+  if(anoAntigo !== ano){
+    try{
+      const docErrado = chavePresenca(`${anoAntigo}-${mm}-${dd}`, ctx.horario);
+      const dErr = await getDoc(doc(db,'presencas',docErrado));
+      const regErr = dErr.exists() ? (dErr.data().registros||{}) : {};
+      const faltam = Object.keys(regErr).filter(id=>!jaSalvo[id]);
+      if(faltam.length){
+        const novos = {}; faltam.forEach(id=>{ novos[id] = regErr[id]; });
+        await setDoc(doc(db,'presencas',docId), { data:`${ano}-${mm}-${dd}`, horario:ctx.horario, registros:novos, atualizadoEm:serverTimestamp(), viaResponsavel:true }, {merge:true});
+        jaSalvo = { ...jaSalvo, ...novos };
+      }
+    }catch(e){}
+  }
 
   jaSalvo = await _autoMarcarRegistrante(i, docId, jaSalvo);
   renderCorpoDataPresenca(i, docId, jaSalvo);
