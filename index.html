@@ -56,6 +56,17 @@ function _canonDados(o, chave, pai){
   }
   return o;
 }
+// Nome do titular que foi substituído: resolve pelo ID (cadastro atual); o texto gravado só serve de reserva.
+function _nomeSubstituido(reg){
+  try{
+    if(reg && reg.substituiuId){
+      const lista = (typeof ministros!=='undefined' && ministros && ministros.length) ? ministros : ((_presRespCtx&&_presRespCtx.todosMinistros)||[]);
+      const m = lista.find(x=>x.id===reg.substituiuId);
+      if(m && m.nome) return m.nome;
+    }
+  }catch(e){}
+  return (reg && reg.substituiuNome) || (reg && reg.substituiuNome) || '';
+}
 function _envolverSnap(sn){
   if(!sn) return sn;
   return new Proxy(sn, { get(t,k){
@@ -138,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.24.5';
+const APP_VERSAO = '21.25.1';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -5589,8 +5600,9 @@ async function calcularFlagsAltaSubstituicao(){
       const dados = d.data();
       if(!(dados.data||'').startsWith(prefixoData)) return;
       Object.values(dados.registros||{}).forEach(reg=>{
-        if(reg?.substituto && reg.substituiuNome){
-          substituidoPorNome[reg.substituiuNome] = (substituidoPorNome[reg.substituiuNome]||0) + 1;
+        if(reg?.substituto && _nomeSubstituido(reg)){
+          const _nt = _nomeSubstituido(reg);
+          substituidoPorNome[_nt] = (substituidoPorNome[_nt]||0) + 1;
         }
       });
     });
@@ -8143,9 +8155,9 @@ window.renderPresenca = async function(){
           Object.entries(registros).forEach(([id,reg])=>{
             presAtual[id] = { status:reg.status||'', justificativa:reg.justificativa||'' };
             _presAtualOriginal[id] = { status:reg.status||'', justificativa:reg.justificativa||'' };
-            if(reg.substituto && reg.substituiuNome){
+            if(reg.substituto && _nomeSubstituido(reg)){
               const substitutoObj = ministros.find(x=>x.id===id);
-              if(substitutoObj) substitutosPorTitular[reg.substituiuNome] = substitutoObj.nome;
+              if(substitutoObj) substitutosPorTitular[_nomeSubstituido(reg)] = substitutoObj.nome;
             }
           });
         }
@@ -12194,7 +12206,7 @@ async function calcularRelatorioSubstituicoes(){
       if(!reg?.substituto) return;
       const substitutoObj = ministros.find(m=>m.id===ministroId);
       const nomeSubstituto = substitutoObj?.nome || '(ministro removido)';
-      const nomeTitular = reg.substituiuNome || '(titular não identificado)';
+      const nomeTitular = _nomeSubstituido(reg) || '(titular não identificado)';
       const dataLabel = (dados.data||'').split('-').reverse().slice(0,2).join('/');
 
       if(!porTitular[nomeTitular]) porTitular[nomeTitular] = { nome:nomeTitular, vezes:0, ocorrencias:[] };
@@ -14763,11 +14775,11 @@ function linhaPresencaEvento(m, reg, ehOriginal){
     const proximoValor = ativo ? '' : valor;
     return `<button onclick="marcarPresencaEvento('${m.id}','${proximoValor}')" style="width:32px;height:32px;border-radius:8px;border:1.5px solid ${cor};background:${ativo?cor:'white'};color:${ativo?'white':cor};font-weight:700;font-size:12px;cursor:pointer">${letra}</button>`;
   }
-  const tagSubstituto = !ehOriginal ? `<span style="font-size:9px;background:#e6f1fb;color:#185FA5;padding:1px 6px;border-radius:10px;font-weight:700;white-space:nowrap">${reg?.substituiuNome ? 'veio no lugar de '+reg.substituiuNome.split(' ')[0] : 'SUBSTITUTO'}</span>` : '';
+  const tagSubstituto = !ehOriginal ? `<span style="font-size:9px;background:#e6f1fb;color:#185FA5;padding:1px 6px;border-radius:10px;font-weight:700;white-space:nowrap">${_nomeSubstituido(reg) ? 'veio no lugar de '+_nomeSubstituido(reg).split(' ')[0] : 'SUBSTITUTO'}</span>` : '';
   return `<div>
-    <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:${ehOriginal?'none':'1px solid #eee'}">
+    <div style="display:flex;align-items:center;gap:8px;padding:7px ${faltando?'6px':'0'};border-bottom:${ehOriginal?'none':'1px solid #eee'};${faltando?'background:#fcebeb;border:2px solid #A32D2D;border-radius:10px;margin-bottom:4px':''}">
       ${fotoHtml}
-      <span style="flex:1;font-size:13px;font-weight:500;min-width:0">${m.nome}${tagSubstituto?' '+tagSubstituto:''}</span>
+      <span style="flex:1;font-size:13px;font-weight:${faltando?'800':'500'};min-width:0;${faltando?'color:#7a1f1f':''}">${faltando?'⚠️ ':''}${m.nome}${tagSubstituto?' '+tagSubstituto:''}</span>
       <div style="display:flex;gap:5px;flex-shrink:0">
         ${botao('P','#1D9E75','P')}
         ${botao('F','#A32D2D','F')}
@@ -15713,7 +15725,7 @@ window.toggleDataPresenca = async function(i){
   else if(mesNum > mesLinkNum && mesLinkNum <= 2) ano -= 1;   // (simétrico, por segurança)
   const docId = chavePresenca(`${ano}-${mm}-${dd}`, ctx.horario);
   let jaSalvo = {};
-  try{ const d = await getDoc(doc(db,'presencas',docId)); jaSalvo = d.exists()?(d.data().registros||{}):{}; }catch(e){}
+  try{ const d = await getDoc(doc(db,'presencas',docId)); jaSalvo = _prLer(d, docId); }catch(e){}
 
   jaSalvo = await _autoMarcarRegistrante(i, docId, jaSalvo);
   renderCorpoDataPresenca(i, docId, jaSalvo);
@@ -15737,6 +15749,109 @@ async function _autoMarcarRegistrante(i, docId, jaSalvo){
   }catch(e){}
   return jaSalvo;
 }
+
+// ===== Confirmação da presença pelo responsável (v21.25.0) =====
+// _prConf guarda, por missa, se a presença já foi confirmada; _prTimers guarda o relógio dos 30 min.
+let _prConf = {};
+let _prTimers = {};
+let _prTocou = false;      // o responsável já mexeu em alguma marcação nesta sessão
+let _prPendente = false;   // há alguma missa já realizada com marcação incompleta
+function _prLer(d, docId){
+  const dados = d.exists() ? d.data() : {};
+  _prConf[docId] = dados.confirmado || null;
+  return dados.registros || {};
+}
+function _prHojeISO(){ const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`; }
+// Devolve o que está errado/faltando nesta missa: quem não tem marcação e quem foi marcado como
+// Substituição sem informar quem substituiu.
+function _prProblemas(listaCompleta, registros){
+  const semMarca = [], semSubst = [];
+  listaCompleta.forEach(({m})=>{
+    const r = registros[m.id];
+    if(!r || !r.status){ semMarca.push(m); return; }
+    if(r.status==='S'){
+      const tem = Object.values(registros).some(x=>x?.substituto && x?.substituiuId===m.id);
+      if(!tem) semSubst.push(m);
+    }
+  });
+  return { semMarca, semSubst, ok: semMarca.length===0 && semSubst.length===0 };
+}
+function _prUltimaAtividade(registros){
+  return Object.values(registros).reduce((mx,r)=>Math.max(mx, (r&&r.registradoEm)||0), 0);
+}
+function _prHora(ts){ const d = new Date(ts); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+async function _prGravarConfirmacao(i, docId, por, auto){
+  try{
+    await setDoc(doc(db,'presencas',docId), { confirmado: { por, em: Date.now(), auto: !!auto }, atualizadoEm: serverTimestamp(), viaResponsavel: true }, {merge:true});
+    _prConf[docId] = { por, em: Date.now(), auto: !!auto };
+    return true;
+  }catch(e){ toast('Não consegui confirmar. Verifique a internet e toque de novo.','warn'); return false; }
+}
+async function _prRecarregarData(i, docId){
+  let jaSalvo = {};
+  try{ const d = await getDoc(doc(db,'presencas',docId)); jaSalvo = _prLer(d, docId); }catch(e){}
+  renderCorpoDataPresenca(i, docId, jaSalvo);
+}
+window.confirmarPresencaResponsavel = async function(i){
+  const corpo = document.getElementById('pr-corpo-'+i);
+  if(!corpo || !corpo.dataset.docid) return;
+  const registrante = localStorage.getItem('sogi_registrante_nome');
+  if(!registrante){ toast('Antes de confirmar, informe quem está registrando (no topo da tela).','warn'); _destacarCampoRegistrante(); return; }
+  let regs = {};
+  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); regs = _prLer(d, corpo.dataset.docid); }catch(e){}
+  const ctx = _presRespCtx;
+  const lista = _prListaDe(i, regs);
+  const p = _prProblemas(lista, regs);
+  if(!p.ok){
+    await _prRecarregarData(i, corpo.dataset.docid);
+    toast('⚠️ Ainda falta marcar. Veja o aviso vermelho e marque quem está faltando.','warn');
+    const aviso = document.getElementById('pr-aviso-'+i);
+    if(aviso) aviso.scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
+  if(await _prGravarConfirmacao(i, corpo.dataset.docid, registrante, false)){
+    await _prRecarregarData(i, corpo.dataset.docid);
+    toast('✓ Presença confirmada e encerrada. Obrigado!','ok');
+  }
+};
+// Lista completa de quem pertence a esta missa (escalados + reforços do mês + substitutos/extras já salvos).
+function _prListaDe(i, registrosSalvos){
+  const ctx = _presRespCtx;
+  const dtAtual = ctx.datas[i] || {};
+  const base = [...ctx.escaladosObjs];
+  (ctx.reforcosEsp||[]).forEach(r=>{
+    const vale = r.item.modo==='auto' ? (dtAtual.label||'').startsWith(r.item.diaSemana) : isoParaDDMM(r.item.data)===dtAtual.data;
+    if(!vale) return;
+    r.objs.forEach(o=>{ if(!base.some(b=>b.id===o.id)) base.push({ ...o, ehReforco:true, reforcoLabel:r.label }); });
+  });
+  const ids = new Set(base.map(m=>m.id));
+  return [
+    ...base.map(m=>({m, original:true})),
+    ...Object.keys(registrosSalvos).filter(id=>!ids.has(id) && registrosSalvos[id]?.substituto).map(id=>({m:ctx.todosMinistros.find(x=>x.id===id), original:false})).filter(x=>x.m),
+    ...Object.keys(registrosSalvos).filter(id=>!ids.has(id) && registrosSalvos[id]?.reforcoExtra).map(id=>{ const m=ctx.todosMinistros.find(x=>x.id===id); return m ? {m:{...m, ehReforcoExtra:true}, original:false} : null; }).filter(Boolean)
+  ];
+}
+// Se o responsável marcou tudo certo e esqueceu de confirmar, o sistema confirma sozinho 30 min depois
+// da última marcação (enquanto a página estiver aberta ou quando ela for aberta de novo).
+function _prAgendarAuto(i, docId, ultima){
+  if(_prTimers[docId]){ clearTimeout(_prTimers[docId]); delete _prTimers[docId]; }
+  const falta = (ultima + 30*60*1000) - Date.now();
+  const rodar = async ()=>{
+    delete _prTimers[docId];
+    try{
+      const d = await getDoc(doc(db,'presencas',docId)); const regs = _prLer(d, docId);
+      if(_prConf[docId]) return;
+      const p = _prProblemas(_prListaDe(i, regs), regs);
+      if(!p.ok) return;
+      const por = localStorage.getItem('sogi_registrante_nome') || 'Sistema';
+      if(await _prGravarConfirmacao(i, docId, por, true)) await _prRecarregarData(i, docId);
+    }catch(e){}
+  };
+  if(falta <= 0) rodar(); else _prTimers[docId] = setTimeout(rodar, falta + 500);
+}
+window.addEventListener('beforeunload', function(e){
+  if(_prTocou && _prPendente){ e.preventDefault(); e.returnValue = ''; return ''; }
+});
 
 function renderCorpoDataPresenca(i, docId, registrosSalvos){
   const ctx = _presRespCtx;
@@ -15764,16 +15879,52 @@ function renderCorpoDataPresenca(i, docId, registrosSalvos){
     ...reforcosExtraSalvos.map(id=>{ const m=ctx.todosMinistros.find(x=>x.id===id); return m ? {m:{...m, ehReforcoExtra:true}, original:false} : null; }).filter(Boolean)
   ];
 
-  // Assim que TODA a lista desta missa já tiver algum status marcado (P/F/S/J), mostra um
-  // agradecimento — sinal claro pro responsável de que terminou e está tudo registrado.
-  const todosMarcados = listaCompleta.length>0 && listaCompleta.every(({m})=>!!(registrosSalvos[m.id]?.status));
-  const agradecimento = todosMarcados ? `
+  // Estado da confirmação desta missa (só para missa que já começou: hoje ou dias passados).
+  const iso = docId.split('_')[0];
+  const jaAconteceu = iso <= _prHojeISO();
+  const prob = _prProblemas(listaCompleta, registrosSalvos);
+  const conf = _prConf[docId] || null;
+  if(conf && !prob.ok){ _prConf[docId]=null; try{ setDoc(doc(db,'presencas',docId), { confirmado: null }, {merge:true}); }catch(e){} }
+  const faltaIds = new Set([...prob.semMarca, ...prob.semSubst].map(m=>m.id));
+  let avisoBox = '';
+  if(!jaAconteceu){
+    avisoBox = `<div style="background:#eef5fb;border:1.5px solid #185FA5;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12px;color:#123e66">Esta missa ainda não aconteceu. A marcação e a confirmação ficam liberadas no dia da missa.</div>`;
+  } else if(conf && prob.ok){
+    avisoBox = `
     <div style="background:#e1f5ee;border:1.5px solid #1D9E75;border-radius:10px;padding:12px 14px;margin-top:10px;text-align:center">
-      <p style="font-size:13px;color:#085041;font-weight:700;margin:0">✓ Muito obrigado por sua atenção, a presença desta escala foi registrada com sucesso.</p>
+      <p style="font-size:14px;color:#085041;font-weight:800;margin:0">✓ Presença confirmada e encerrada</p>
+      <p style="font-size:12px;color:#085041;margin:4px 0 0">Muito obrigado por sua atenção. ${conf.auto?'Confirmada automaticamente':'Confirmada por '+(conf.por||'')} às ${_prHora(conf.em)}.</p>
       <p style="font-size:11px;color:#1D9E75;margin:4px 0 0;font-weight:600;letter-spacing:.3px">COORDENAÇÃO MESCE 2026</p>
-    </div>` : '';
+    </div>`;
+  } else if(!prob.ok){
+    const nomes = [...prob.semMarca.map(m=>m.nome), ...prob.semSubst.map(m=>m.nome+' (falta informar quem substituiu)')];
+    avisoBox = `
+    <div id="pr-aviso-${i}" style="background:#fcebeb;border:2.5px solid #A32D2D;border-radius:12px;padding:14px;margin-bottom:10px">
+      <p style="font-size:15px;font-weight:800;color:#7a1f1f;margin:0">⚠️ Marcação incompleta — falta marcar</p>
+      <p style="font-size:14px;color:#7a1f1f;margin:6px 0 0;line-height:1.5">${nomes.map(n=>'• <b>'+n+'</b>').join('<br>')}</p>
+      <p style="font-size:12px;color:#7a1f1f;margin:8px 0 0">Toque em <b>P</b> (presente), <b>F</b> (faltou), <b>S</b> (substituído) ou <b>J</b> (justificou) ao lado de cada nome. Os nomes em vermelho abaixo mostram onde falta.</p>
+    </div>`;
+  } else {
+    const ult = _prUltimaAtividade(registrosSalvos);
+    const hAuto = ult ? _prHora(ult + 30*60*1000) : '';
+    avisoBox = `
+    <div style="background:#fff8e6;border:2px solid #BA7517;border-radius:12px;padding:14px;margin-top:10px;text-align:center">
+      <p style="font-size:14px;font-weight:800;color:#5a3c00;margin:0">Tudo marcado. Falta só confirmar.</p>
+      <button onclick="confirmarPresencaResponsavel(${i})" style="width:100%;margin-top:10px;padding:15px;border:none;border-radius:12px;background:#0A6E58;color:white;font-size:17px;font-weight:800;cursor:pointer;min-height:52px">✔ Confirmar presença</button>
+      ${hAuto?`<p style="font-size:11px;color:#8a6a1f;margin:8px 0 0">Se não confirmar, o sistema confirma sozinho às ${hAuto}.</p>`:''}
+    </div>`;
+  }
+  // controle global: aviso ao sair com missa incompleta e relógio dos 30 min
+  const _chave = 'pend-'+docId;
+  window._prPend = window._prPend || {};
+  window._prPend[_chave] = jaAconteceu && !prob.ok;
+  _prPendente = Object.values(window._prPend).some(Boolean);
+  if(jaAconteceu && prob.ok && !conf){ _prAgendarAuto(i, docId, _prUltimaAtividade(registrosSalvos) || Date.now()); }
+  else if(_prTimers[docId]){ clearTimeout(_prTimers[docId]); delete _prTimers[docId]; }
+  const agradecimento = (jaAconteceu && conf && prob.ok) || (jaAconteceu && prob.ok && !conf) ? avisoBox : '';
+  const avisoTopo = (!jaAconteceu || !prob.ok) ? avisoBox : '';
 
-  corpo.innerHTML = `<div id="pr-lista-${i}">${listaCompleta.map(({m,original})=>linhaPresencaResponsavel(m, registrosSalvos[m.id], i, original)).join('')}</div>
+  corpo.innerHTML = `${avisoTopo}<div id="pr-lista-${i}">${listaCompleta.map(({m,original})=>linhaPresencaResponsavel(m, registrosSalvos[m.id], i, original, jaAconteceu && faltaIds.has(m.id))).join('')}</div>
     ${agradecimento}
     <div style="padding:10px 0 4px 4px;position:relative">
       <a href="#" onclick="toggleReforcoExtraInline(${i});return false" style="font-size:12px;color:#BA7517;font-weight:700;text-decoration:none">➕ Adicionar reforço extra (chegou de última hora)</a>
@@ -15821,13 +15972,13 @@ window.adicionarReforcoExtra = async function(ministroId, i){
     const ctx = _presRespCtx;
     const nome = ctx.todosMinistros.find(m=>m.id===ministroId)?.nome || 'Ministro';
     let jaSalvo = {};
-    try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = d.exists()?(d.data().registros||{}):{}; }catch(e){}
+    try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = _prLer(d, corpo.dataset.docid); }catch(e){}
     renderCorpoDataPresenca(i, corpo.dataset.docid, jaSalvo);
     toast(`✓ ${nome} adicionado(a) como reforço extra e já marcado(a) como presente.`, 'ok');
   }catch(e){ toast('Erro ao adicionar: '+e.message,'warn'); }
 };
 
-function linhaPresencaResponsavel(m, reg, i, ehOriginal){
+function linhaPresencaResponsavel(m, reg, i, ehOriginal, faltando){
   const status = reg?.status || '';
   const fotoHtml = m.foto
     ? `<img src="${m.foto}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0">`
@@ -15837,7 +15988,7 @@ function linhaPresencaResponsavel(m, reg, i, ehOriginal){
     const proximoValor = ativo ? '' : valor; // clicar de novo no botão já marcado DESMARCA
     return `<button onclick="marcarPresencaResponsavel('${m.id}','${proximoValor}',${i})" title="${ativo?'Toque para desmarcar':''}" style="width:32px;height:32px;border-radius:8px;border:1.5px solid ${cor};background:${ativo?cor:'white'};color:${ativo?'white':cor};font-weight:700;font-size:12px;cursor:pointer">${letra}</button>`;
   }
-  const tagSubstituto = !ehOriginal ? `<span style="font-size:9px;background:#e6f1fb;color:#185FA5;padding:1px 6px;border-radius:10px;font-weight:700;white-space:nowrap">${reg?.substituiuNome ? 'veio no lugar de '+reg.substituiuNome.split(' ')[0] : 'SUBSTITUTO'}</span>` : '';
+  const tagSubstituto = !ehOriginal ? `<span style="font-size:9px;background:#e6f1fb;color:#185FA5;padding:1px 6px;border-radius:10px;font-weight:700;white-space:nowrap">${_nomeSubstituido(reg) ? 'veio no lugar de '+_nomeSubstituido(reg).split(' ')[0] : 'SUBSTITUTO'}</span>` : '';
   const tagReforco = m.ehReforco ? `<span style="font-size:9px;background:#faeeda;color:#5a4500;padding:1px 6px;border-radius:10px;font-weight:800;white-space:nowrap">⭐ REFORÇO${m.reforcoLabel?' '+m.reforcoLabel:''}</span>` : '';
   const tagReforcoExtra = m.ehReforcoExtra ? `<span style="font-size:9px;background:#faeeda;color:#5a4500;padding:1px 6px;border-radius:10px;font-weight:800;white-space:nowrap">⭐ REFORÇO EXTRA</span>` : '';
   return `<div>
@@ -15909,9 +16060,11 @@ window.marcarPresencaResponsavel = async function(ministroId, status, i){
       return;
     }
   }
+  _prTocou = true;
   const ok = await _salvarPresencaResponsavel(corpo.dataset.docid, ministroId, status, registrante);
+  if(ok && _prConf[corpo.dataset.docid]){ try{ await setDoc(doc(db,'presencas',corpo.dataset.docid), { confirmado: null }, {merge:true}); _prConf[corpo.dataset.docid]=null; }catch(e){} }
   let jaSalvo = {};
-  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = d.exists()?(d.data().registros||{}):{}; }catch(e){}
+  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = _prLer(d, corpo.dataset.docid); }catch(e){}
   renderCorpoDataPresenca(i, corpo.dataset.docid, jaSalvo);
   if(ok){
     const ctx = _presRespCtx;
@@ -15974,6 +16127,7 @@ window.adicionarSubstitutoPresenca = async function(ministroId, i, substituiuId,
   const ctx = _presRespCtx;
   const m = ctx.todosMinistros.find(x=>x.id===ministroId);
   if(!m) return;
+  { const _tit = ctx.todosMinistros.find(x=>x.id===substituiuId); if(_tit && _tit.nome) substituiuNome = _tit.nome; }
 
   // REGRA: só 1 substituto por titular. Se aparecer mais gente além do titular, é reforço —
   // adicionar como "substituto" duas vezes confundiria o relatório (parece que duas pessoas
@@ -16003,7 +16157,7 @@ window.adicionarSubstitutoPresenca = async function(ministroId, i, substituiuId,
   }catch(e){ toast('Erro ao salvar: '+e.message,'warn'); return; }
   toast(`✓ ${m.nome.split(' ')[0]} adicionado(a) no lugar de ${(substituiuNome||'').split(' ')[0]}!`,'ok');
   let jaSalvo = {};
-  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = d.exists()?(d.data().registros||{}):{}; }catch(e){}
+  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = _prLer(d, corpo.dataset.docid); }catch(e){}
   renderCorpoDataPresenca(i, corpo.dataset.docid, jaSalvo);
 };
 
@@ -16021,7 +16175,7 @@ window.removerAdicionadoPresenca = async function(ministroId, i, nome){
     toast(`✓ ${nome.split(' ')[0]} removido(a) desta missa.`,'ok');
   }catch(e){ toast('Erro ao remover: '+e.message,'warn'); return; }
   let jaSalvo = {};
-  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = d.exists()?(d.data().registros||{}):{}; }catch(e){}
+  try{ const d = await getDoc(doc(db,'presencas',corpo.dataset.docid)); jaSalvo = _prLer(d, corpo.dataset.docid); }catch(e){}
   renderCorpoDataPresenca(i, corpo.dataset.docid, jaSalvo);
 };
 
