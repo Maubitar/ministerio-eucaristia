@@ -138,7 +138,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.24.4';
+const APP_VERSAO = '21.24.5';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1827,7 +1827,10 @@ function desenharConfra(){
     const envPill = r ? '' : (env ? `<button type="button" class="cf-env-p cf-env-ok" onclick="confraAlternarEnvio('${m.id}')" aria-label="Convite enviado. Toque para desmarcar">✔ Enviado${quando?' em '+quando:''}</button>` : (tel ? (_confraAberto[m.id] ? `<button type="button" class="cf-env-p" style="background:#fff3cd;color:#7a5600;border:2px solid #e0a800" onclick="confraAlternarEnvio('${m.id}')" aria-label="Toque para confirmar que enviou">⏳ Você enviou? Toque aqui para confirmar</button>` : `<button type="button" class="cf-env-p cf-env-no" onclick="confraAlternarEnvio('${m.id}')" aria-label="Falta enviar. Toque para marcar como enviado">✖ Falta enviar</button>`) : `<button type="button" class="cf-env-p cf-env-no" onclick="confraManual('${m.id}')" aria-label="Sem telefone cadastrado">✖ Sem telefone — não recebeu</button>`));
     return `<div class="cf-row ${env?'cf-env':'cf-falta'}"><div class="cf-nm"><b>${m.nome}</b>${badge}${dchip}${envPill}${acLinha}</div><div class="cf-ac">${lembrar}${btnDeb}${ev.valor ? `<button type="button" class="cf-mini" onclick="confraEntrada('${m.id}')" aria-label="Entrada do ministro: cortesia ou paga a própria">🎟️ Entrada</button>` : ''}<button type="button" class="cf-mini cf-edit" onclick="confraManual('${m.id}')" aria-label="Registrar resposta manualmente">✎</button></div></div>`;
   };
-  const avisoDiag = (_confraRespErro ? `<div style="background:#fcebeb;border:2px solid #A32D2D;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a1f1f;font-weight:700;font-size:14px">⚠️ O app perdeu a conexão com as respostas. A lista pode estar desatualizada. <button type="button" class="cf-mini" onclick="renderConfra()" style="margin-left:6px">🔄 Atualizar agora</button></div>` : '') +
+  const _p7 = new Date(Date.now()+7*86400000); const _p7s = `${_p7.getFullYear()}-${String(_p7.getMonth()+1).padStart(2,'0')}-${String(_p7.getDate()).padStart(2,'0')}`;
+  const avisoPrazo = _confraPrazoVencido(ev) ? `<div style="background:#fcebeb;border:2px solid #A32D2D;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a1f1f;font-size:14px;line-height:1.5"><b>⏰ O prazo do link terminou em ${ev.prazo.split('-').reverse().join('/')}.</b> Os ministros não conseguem mais responder.<br>
+    <span style="display:inline-flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">Novo prazo: <input id="cf-novo-prazo" type="date" value="${_p7s}" style="font-size:16px;padding:8px;border:2px solid #A32D2D;border-radius:10px"> <button type="button" class="cf-btn cf-prim" onclick="confraEstenderPrazo()" style="min-height:44px;padding:0 16px">📅 Estender prazo</button></span></div>` : '';
+  const avisoDiag = avisoPrazo + (_confraRespErro ? `<div style="background:#fcebeb;border:2px solid #A32D2D;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a1f1f;font-weight:700;font-size:14px">⚠️ O app perdeu a conexão com as respostas. A lista pode estar desatualizada. <button type="button" class="cf-mini" onclick="renderConfra()" style="margin-left:6px">🔄 Atualizar agora</button></div>` : '') +
     (orfas.length ? `<div style="background:#fff3cd;border:2px solid #e0a800;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a5600;font-size:14px;line-height:1.5"><b>⚠️ ${orfas.length} resposta(s) não encontraram o ministro na lista:</b><br>${orfas.map(r=>`${String(r.nome||'(sem nome)').replace(/</g,'&lt;')} — ${r.status==='sim'?'vai'+(r.acompanhantes?' + '+r.acompanhantes:''):'não vai'}`).join('<br>')}<br><span style="font-size:12px">Provavelmente o cadastro desse ministro foi refeito. Registre a resposta pelo ✎ no ministro certo.</span></div>` : '');
   cont.innerHTML = avisoDiag + form + `
     <div class="cf-evt"><b>${ev.titulo||'Confraternização'}</b><span>${_confraDataLonga(ev.data)}${ev.hora?` · ${ev.hora}`:''}${ev.local?` · ${ev.local}`:''}</span>${ev.prazo?`<span class="${_confraPrazoVencido(ev)?'cf-venc':''}">Responder até ${ev.prazo.split('-').reverse().join('/')}${_confraPrazoVencido(ev)?' · prazo encerrado':''}</span>`:''}</div>
@@ -2220,6 +2223,16 @@ window.confraCopiarLinkPag = function(id){
   const link = _confraLinkPag(_confra, id);
   try{ navigator.clipboard.writeText(link).then(()=>toast('✓ Link de pagamento copiado.','ok')).catch(()=>prompt('Copie o link:', link)); }
   catch(e){ prompt('Copie o link:', link); }
+};
+window.confraEstenderPrazo = async function(){
+  const v = document.getElementById('cf-novo-prazo')?.value;
+  if(!_confra || !v){ toast('Escolha a nova data.','warn'); return; }
+  try{
+    await setDoc(doc(db,'config','confra'), { prazo: v }, { merge:true });
+    _confra.prazo = v;
+    toast('✓ Prazo estendido até '+v.split('-').reverse().join('/')+'. Os links já enviados voltam a funcionar.','ok');
+    desenharConfra();
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
 };
 window.confraEntrada = function(id){
   const m = ministros.find(x=>x.id===id); if(!m || !_confra) return;
