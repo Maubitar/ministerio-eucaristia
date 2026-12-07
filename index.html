@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.25.2';
+const APP_VERSAO = '21.26.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1664,9 +1664,9 @@ function _confraMsgConvite(ev, m){
   const brl = ev.valor>0 ? 'R$ '+Number(ev.valor).toFixed(2).replace('.',',') : '';
   const ent = _confraEntradas[m.id];
   const cAc = _confraCortAc[m.id]||0;
-  const linhaEntrada = ent==='cortesia' ? `🎁 *A Coordenação preparou uma cortesia para você*: a sua entrada é por conta da MESCE.${cAc?` Você também tem cortesia para ${cAc} acompanhante${cAc>1?'s':''}.`:''}${brl?` Outros acompanhantes: ${brl} por pessoa.`:''}`
-    : ent==='propria' ? `💳 *Sua entrada: ${brl}*. Depois de confirmar no link, é só pagar pelo PIX.${cAc?` Cortesia para ${cAc} acompanhante${cAc>1?'s':''}.`:''}`
-    : `✅ *Ministro em dia* (ou com poucos meses a ajustar na caixinha) *não paga nada*.${brl?` Os *${brl} por pessoa* são só para os convidados.`:''}${cAc?` Cortesia para ${cAc} acompanhante${cAc>1?'s':''}.`:''}`;
+  const linhaEntrada = ent==='cortesia' ? `✅ *Sua entrada já está garantida pela Coordenação*: você não paga nada.${cAc?` A entrada de ${cAc} acompanhante${cAc>1?'s':''} também já está garantida.`:''}${brl?` Outros acompanhantes: ${brl} por pessoa.`:''}`
+    : ent==='propria' ? `💳 *Sua entrada: ${brl}*. Depois de confirmar no link, é só pagar pelo PIX.${cAc?` A entrada de ${cAc} acompanhante${cAc>1?'s':''} já está garantida.`:''}`
+    : `✅ *Ministro em dia* (ou com poucos meses a ajustar na caixinha) *não paga nada*.${brl?` Os *${brl} por pessoa* são só para os convidados.`:''}${cAc?` A entrada de ${cAc} acompanhante${cAc>1?'s':''} já está garantida.`:''}`;
   const aviso = `${linhaEntrada}\n🎁 Teremos ótimos brindes para sorteio!\n👥 Se for levar acompanhante, escreva o nome dele no próprio link: o nome vai na lista do buffet.`;
   const prazo = ev.prazo ? ` até ${ev.prazo.split('-').reverse().join('/')}` : '';
   return `Olá, ${nome}! 🙏\n\nA Coordenação MESCE convida você para a nossa *${ev.titulo||'Confraternização'}*:\n\n📅 ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}\n📍 ${ev.local||'Local a definir'}\n\n${aviso}\n\nToque no link e responda se você *vai* ou *não poderá ir*${prazo}:\n\n${_confraLink(ev, m.id)}\n\nVenha confraternizar com a família MESCE. Esperamos você! 🕊️`;
@@ -1704,8 +1704,8 @@ window.renderConfra = async function(){
     try{
       _confraEntUnsub = onSnapshot(doc(db,'config','confra_entradas'), d=>{
         const x = d.exists() ? d.data() : null;
-        _confraEntradas = {}; _confraCortAc = {};
-        if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
+        _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {};
+        if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.notas||{}).forEach(k=>{ if(x.notas[k]) _confraNotas[k] = x.notas[k]; }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) _confraDoacoes[k] = x.doacoes[k]; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
         if(document.getElementById('s-confra')?.style.display==='block') desenharConfra();
       }, ()=>{});
     }catch(e){}
@@ -1725,7 +1725,7 @@ window.renderConfra = async function(){
 const _brl = v => Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const CONFRA_PIX = 'financeiromece@gmail.com';
 function _confraLinkPag(ev, ministroId){ return `${APP_URL}/?confra=${ev.id}&m=${ministroId}&pag=1${_confraParamsEntrada(ministroId)}&v=${APP_VERSAO}`; }
-let _confraEntradas = {}, _confraCortAc = {}, _confraEntUnsub = null;   // _confraCortAc: id -> nº de acompanhantes com cortesia
+let _confraEntradas = {}, _confraCortAc = {}, _confraNotas = {}, _confraDoacoes = {}, _confraEntUnsub = null;   // _confraCortAc: id -> nº de acompanhantes com cortesia
    // id do ministro -> 'propria' (paga a própria entrada) | 'cortesia' (coordenação paga)
 function _confraDebito(r, ev, id){
   ev = ev || _confra;
@@ -1747,6 +1747,7 @@ function _confraFinanceiro(){
   ids.forEach(id=>{ const r=_confraResp[id]; const d=_confraDebito(r,null,id); devido+=d.devido; pago+=Math.min(d.pago,d.devido); aberto+=d.aberto; if(d.aberto>0) devedores++;
     const q = (d.cortesia?1:0)+d.cAc;
     if(q>0){ nCort += q; const mm=ministros.find(x=>x.id===id); const nm=mm?mm.nome:(r?.nome||id); cortesias.push(nm + (d.cortesia && d.cAc ? ` (ele + ${d.cAc} acompanhante${d.cAc>1?'s':''})` : d.cortesia ? '' : ` (${d.cAc} acompanhante${d.cAc>1?'s':''})`)); } });
+  Object.values(_confraDoacoes).forEach(d=>{ nCort++; cortesias.push(d.nome+' (doação)'); });
   const valorPessoa = (_confra && _confra.valor) || 0;
   return { devido, pago, aberto, devedores, cortesias, nCort, custoCortesias: nCort*valorPessoa };
 }
@@ -1769,7 +1770,8 @@ function _confraTotais(){
   Object.values(_confraResp).forEach(r=>{
     if(!ativos.some(m=>m.id===r.ministroId)){ if(r.status==='sim'){ sim++; acomp += (r.acompanhantes||0); } else if(r.status==='nao') nao++; }
   });
-  return { convidados: ativos.length, sim, nao, sem: Math.max(0, ativos.length - ativos.filter(m=>_confraResp[m.id]).length), acomp, total: sim+acomp };
+  const doa = Object.keys(_confraDoacoes).length;
+  return { convidados: ativos.length, sim, nao, sem: Math.max(0, ativos.length - ativos.filter(m=>_confraResp[m.id]).length), acomp, doa, total: sim+acomp+doa };
 }
 
 function desenharConfra(){
@@ -1878,6 +1880,8 @@ function desenharConfra(){
       ${nNomesRep ? `<button type="button" class="cf-btn cf-sec" onclick="confraPedirNomes(true)">🔁 Repetir pedido de nomes (${nNomesRep})</button>` : ''}
       <button type="button" class="cf-btn cf-prim" onclick="confraImprimirLista()" ${t.sim?'':'disabled'}>🖨️ Lista de presença para o buffet</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraCopiarResumo()">📋 Copiar resumo para o buffet</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraDoacao()">🤝 Doação de entrada (pro bono)</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioProBono()">📑 Relatório de cortesias (pro bono)</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraCSV()">📥 Baixar planilha</button>
     </div>
     <div class="min-busca" style="margin-top:6px"><span class="min-busca-ic">🔍</span><input type="text" placeholder="Buscar ministro" value="${_confraBusca.replace(/"/g,'&quot;')}" oninput="confraBuscar(this.value)"></div>
@@ -1910,7 +1914,7 @@ window.confraSalvar = async function(){
 
 window.confraNovo = async function(){
   if(!confirm('Começar um NOVO evento? As respostas do evento atual continuam guardadas, mas a lista começa do zero.')) return;
-  _confra = null; _confraResp = {}; _confraEnv = {}; _confraEntradas = {}; _confraCortAc = {};
+  _confra = null; _confraResp = {}; _confraEnv = {}; _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {};
   if(_confraUnsub){ try{ _confraUnsub(); }catch(e){} _confraUnsub = null; }
   if(_confraEnvUnsub){ try{ _confraEnvUnsub(); }catch(e){} _confraEnvUnsub = null; }
   try{ await deleteDoc(doc(db,'config','confra')); }catch(e){}
@@ -1939,7 +1943,7 @@ window.confraConvidarTodos = function(reenviar){
 window.confraResumoTexto = function(){
   const t = _confraTotais(), ev = _confra;
   const vao = ministros.filter(m=>_confraResp[m.id]?.status==='sim').sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  return `${ev.titulo} — ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}${ev.local?`\nLocal: ${ev.local}`:''}\n\nTOTAL PARA O BUFFET: ${t.total} pessoas\n• Ministros confirmados: ${t.sim}\n• Acompanhantes: ${t.acomp}\n• Não vão: ${t.nao}\n• Ainda sem resposta: ${t.sem}\n\nConfirmados:\n` + vao.map(m=>{ const ns=_confraNomesAcomp(_confraResp[m.id]); return `- ${m.nome}${ns.length?` (+${ns.length}: ${ns.map(x=>x||'sem nome').join(', ')})`:''}`; }).join('\n');
+  return `${ev.titulo} — ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}${ev.local?`\nLocal: ${ev.local}`:''}\n\nTOTAL PARA O BUFFET: ${t.total} pessoas\n• Ministros confirmados: ${t.sim}\n• Acompanhantes: ${t.acomp}${t.doa?`\n• Convidados da Coordenação: ${t.doa}`:''}\n• Não vão: ${t.nao}\n• Ainda sem resposta: ${t.sem}\n\nConfirmados:\n` + vao.map(m=>{ const ns=_confraNomesAcomp(_confraResp[m.id]); return `- ${m.nome}${ns.length?` (+${ns.length}: ${ns.map(x=>x||'sem nome').join(', ')})`:''}`; }).join('\n') + (Object.keys(_confraDoacoes).length ? '\n\nConvidados da Coordenação:\n' + Object.values(_confraDoacoes).map(d=>'- '+d.nome).join('\n') : '');
 };
 function _confraMsgNomes(ev, m, r){
   const nome = (m.nome||'').split(' ')[0];
@@ -1977,6 +1981,9 @@ window.confraImprimirLista = function(){
       linhas.push(`<tr><td class="n">${n}</td><td>${nm?esc(nm):'<i>(nome não informado)</i>'}</td><td>Acompanhante de ${esc(m.nome)}</td><td class="ck">☐</td></tr>`);
     });
   });
+  Object.values(_confraDoacoes).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
+    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(d.nome)}</b></td><td>Convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
+  });
   const w = window.open('', '_blank');
   if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lista de presença — ${esc(ev.titulo)}</title><style>
@@ -2006,6 +2013,7 @@ window.confraCSV = function(){
     const ac = r && r.status==='sim' ? (r.acompanhantes||0) : 0;
     const dd = _confraDebito(r,null,m.id); linhas.push([m.nome, st, ac, _confraNomesAcomp(r).join(' / '), r && r.status==='sim' ? 1+ac : 0, m.tel||'', dd.devido.toFixed(2).replace('.',','), dd.pago.toFixed(2).replace('.',','), dd.aberto.toFixed(2).replace('.',',')]);
   });
+  Object.values(_confraDoacoes).forEach(d=>linhas.push([d.nome,'Convidado(a) da Coordenação',0,'',1,'','0,00','0,00','0,00']));
   const csv = '﻿' + linhas.map(l=>l.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -2268,6 +2276,10 @@ window.confraEntrada = function(id){
       </div>
       <p style="margin:8px 0 0;font-size:12px;color:#7a5600;text-align:center">Os demais acompanhantes continuam pagando ${v} cada.</p>
     </div>
+    <div style="background:#f6f6f6;border:1.5px solid #ddd;border-radius:14px;padding:12px 14px;margin:0 0 10px">
+      <p style="margin:0 0 6px;font-size:13px;font-weight:700;color:#444">📝 Observação sobre a cortesia (só a Coordenação e o Financeiro veem)</p>
+      <textarea id="cf-nota-ent" rows="2" placeholder="Ex.: pedido do Padre, dificuldade financeira, esposa..." onchange="confraNotaEntrada('${id}', this.value)" style="width:100%;box-sizing:border-box;padding:10px;border:1.5px solid #ccc;border-radius:10px;font-size:15px;font-family:inherit">${String((_confraNotas[id]&&_confraNotas[id].obs)||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')}</textarea>
+    </div>
     ${_confraDebito(_confraResp[id],null,id).devido>0 ? `${tel ? `<button type="button" class="cf-btn cf-sec" onclick="confraCobrar('${id}')">💬 Enviar cobrança por WhatsApp</button>` : ''}<button type="button" class="cf-btn cf-sec" onclick="confraCopiarLinkPag('${id}')">🔗 Copiar link de pagamento (${v})</button>` : ''}
   </div>`;
   document.body.appendChild(el);
@@ -2276,16 +2288,105 @@ window.confraCortAcomp = async function(id, delta){
   if(!_confra) return;
   const novo = Math.max(0, Math.min(6, (_confraCortAc[id]||0)+delta));
   if(novo>0) _confraCortAc[id] = novo; else delete _confraCortAc[id];
-  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, cortAc:{ [id]: novo }, atualizadoEm:Date.now() }, { merge:true }); }
+  const _dac = { eventoId:_confra.id, cortAc:{ [id]: novo }, atualizadoEm:Date.now() };
+  if(novo>0 && !(_confraNotas[id] && _confraNotas[id].em)){ _confraNotas[id] = { ...(_confraNotas[id]||{}), em: Date.now() }; _dac.notas = { [id]: _confraNotas[id] }; }
+  try{ await setDoc(doc(db,'config','confra_entradas'), _dac, { merge:true }); }
   catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
   desenharConfra(); confraEntrada(id);
 };
 window.confraDefinirEntrada = async function(id, tipo){
   if(!_confra) return;
   if(tipo) _confraEntradas[id] = tipo; else delete _confraEntradas[id];
-  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, entradas:{ [id]: tipo||'' }, atualizadoEm:Date.now() }, { merge:true }); }
+  const _dados = { eventoId:_confra.id, entradas:{ [id]: tipo||'' }, atualizadoEm:Date.now() };
+  if(tipo==='cortesia' && !(_confraNotas[id] && _confraNotas[id].em)){ _confraNotas[id] = { ...(_confraNotas[id]||{}), em: Date.now() }; _dados.notas = { [id]: _confraNotas[id] }; }
+  try{ await setDoc(doc(db,'config','confra_entradas'), _dados, { merge:true }); }
   catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
   desenharConfra(); confraEntrada(id);
+};
+window.confraNotaEntrada = async function(id, texto){
+  if(!_confra) return;
+  _confraNotas[id] = { ...(_confraNotas[id]||{}), obs: String(texto||'').trim().slice(0,300) };
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, notas:{ [id]: _confraNotas[id] }, atualizadoEm:Date.now() }, { merge:true }); toast('✓ Observação salva.','ok'); }
+  catch(e){ toast('Não consegui salvar a observação.','warn'); }
+};
+// Doação de entrada: pessoa que NÃO é ministro (ou qualquer pessoa necessitada) recebe a entrada da MESCE.
+// Entra na lista do buffet e no custo do Financeiro; só aparece para a Coordenação e no relatório.
+window.confraDoacao = function(){
+  if(!_confra) return;
+  const ex = document.getElementById('modal-confra-doa'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-confra-doa'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const esc = x=>String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const lista = Object.entries(_confraDoacoes).sort((a,b)=>String(a[1].nome).localeCompare(String(b[1].nome),'pt-BR'));
+  el.innerHTML = `<div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><p style="font-size:17px;font-weight:800;margin:0">🤝 Doação de entrada (pro bono)</p><button onclick="document.getElementById('modal-confra-doa').remove()" style="border:none;background:none;font-size:24px;cursor:pointer">×</button></div>
+    <p style="font-size:13px;color:#555;margin:0 0 10px">Entrada paga pela MESCE para quem mais precisa. A pessoa entra na lista do buffet e o custo vai para o Financeiro. <b>Só a Coordenação e o Financeiro veem isto.</b></p>
+    <input id="cf-doa-nome" type="text" placeholder="Nome completo da pessoa" style="width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:8px">
+    <textarea id="cf-doa-obs" rows="2" placeholder="Observação (quem indicou, situação...)" style="width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #ccc;border-radius:10px;font-size:15px;font-family:inherit;margin-bottom:8px"></textarea>
+    <button type="button" class="cf-btn cf-prim" onclick="confraDoacaoAdd()">➕ Registrar doação (${_brl(_confra.valor||0)})</button>
+    <p style="font-size:13px;font-weight:700;margin:14px 0 4px">Já registradas (${lista.length})</p>
+    ${lista.length ? lista.map(([k,d])=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee"><div style="flex:1;font-size:14px"><b>${esc(d.nome)}</b>${d.obs?`<br><span style="font-size:12px;color:#777">${esc(d.obs)}</span>`:''}</div><button type="button" onclick="confraDoacaoDel('${k}')" style="border:1.5px solid #A32D2D;background:#fff;color:#A32D2D;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Remover</button></div>`).join('') : '<p style="font-size:13px;color:#888;margin:0">Nenhuma ainda.</p>'}
+  </div>`;
+  document.body.appendChild(el);
+};
+window.confraDoacaoAdd = async function(){
+  if(!_confra) return;
+  const nome = (document.getElementById('cf-doa-nome')?.value||'').trim();
+  const obs = (document.getElementById('cf-doa-obs')?.value||'').trim().slice(0,300);
+  if(nome.length<3){ toast('Escreva o nome completo da pessoa.','warn'); return; }
+  const did = 'd'+Date.now().toString(36);
+  const reg = { nome: nome.slice(0,120), obs, em: Date.now() };
+  _confraDoacoes[did] = reg;
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, doacoes:{ [did]: reg }, atualizadoEm:Date.now() }, { merge:true }); toast('✓ Doação registrada.','ok'); }
+  catch(e){ delete _confraDoacoes[did]; toast('Não consegui salvar. Tente de novo.','warn'); }
+  desenharConfra(); confraDoacao();
+};
+window.confraDoacaoDel = async function(did){
+  if(!_confra || !_confraDoacoes[did]) return;
+  if(!confirm('Remover a doação de '+_confraDoacoes[did].nome+'?')) return;
+  const bak = _confraDoacoes[did]; delete _confraDoacoes[did];
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, doacoes:{ [did]: null }, atualizadoEm:Date.now() }, { merge:true }); }
+  catch(e){ _confraDoacoes[did] = bak; toast('Não consegui remover. Tente de novo.','warn'); }
+  desenharConfra(); confraDoacao();
+};
+// Relatório de cortesias e doações: lê direto da nuvem (funciona também a partir do Financeiro).
+window.confraRelatorioProBono = async function(){
+  try{
+    const dv = await getDoc(doc(db,'config','confra'));
+    if(!dv.exists()){ toast('Não há confraternização cadastrada.','warn'); return; }
+    const ev = dv.data(); const val = ev.valor||0;
+    const de = await getDoc(doc(db,'config','confra_entradas'));
+    const x = (de.exists() && de.data().eventoId===ev.id) ? de.data() : {};
+    const ent = x.entradas||{}, cac = x.cortAc||{}, notas = x.notas||{}, doa = x.doacoes||{};
+    const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    const dt = ts=> ts ? new Date(ts).toLocaleDateString('pt-BR') : '—';
+    const nomeDe = id=>{ const m = ministros.find(y=>y.id===id); return m ? m.nome : id; };
+    const itens = [];
+    Object.keys(ent).filter(id=>ent[id]==='cortesia').forEach(id=>itens.push({ nome:nomeDe(id), tipo:'Ministro(a) — entrada', qtd:1, em:notas[id]?.em, obs:notas[id]?.obs }));
+    Object.keys(cac).filter(id=>cac[id]>0).forEach(id=>itens.push({ nome:'Acompanhante(s) de '+nomeDe(id), tipo:'Acompanhante', qtd:cac[id], em:notas[id]?.em, obs:notas[id]?.obs }));
+    Object.keys(doa).filter(k=>doa[k]&&doa[k].nome).forEach(k=>itens.push({ nome:doa[k].nome, tipo:'Doação de entrada', qtd:1, em:doa[k].em, obs:doa[k].obs }));
+    if(!itens.length){ toast('Ainda não há cortesias nem doações registradas.','warn'); return; }
+    itens.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+    const totPessoas = itens.reduce((t,i)=>t+i.qtd,0);
+    const linhas = itens.map((i,k)=>`<tr><td class="n">${k+1}</td><td><b>${esc(i.nome)}</b></td><td>${esc(i.tipo)}${i.qtd>1?' × '+i.qtd:''}</td><td style="text-align:right">${esc(_brl(i.qtd*val))}</td><td>${dt(i.em)}</td><td>${esc(i.obs||'')}</td></tr>`).join('');
+    const w = window.open('', '_blank');
+    if(!w){ toast('Permita pop-ups para abrir o relatório.','warn'); return; }
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Relatório de cortesias — ${esc(ev.titulo||'Confraternização')}</title><style>
+      body{font-family:Arial,sans-serif;color:#222;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#085041}p{margin:2px 0;font-size:13px}
+      table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px}th{background:#085041;color:#fff;text-align:left;padding:7px 8px}
+      td{padding:7px 8px;border-bottom:1px solid #ddd;vertical-align:top}td.n{width:30px;color:#888}tr{page-break-inside:avoid}
+      .tot{margin-top:14px;font-size:15px;font-weight:700}.rest{display:inline-block;background:#fcebeb;color:#7a1f1f;border:1.5px solid #A32D2D;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;margin-top:8px}.rod{margin-top:18px;font-size:10px;color:#999}
+    </style></head><body>
+      <h1>Relatório de cortesias e doações (pro bono)</h1>
+      <p>${esc(ev.titulo||'Confraternização')} — ${esc(_confraDataLonga(ev.data))}</p>
+      <span class="rest">DOCUMENTO RESTRITO — Coordenação e Financeiro. Não divulgar.</span>
+      <table><thead><tr><th>#</th><th>Beneficiado(a)</th><th>Tipo</th><th style="text-align:right">Valor coberto</th><th>Data</th><th>Observação</th></tr></thead><tbody>${linhas}</tbody></table>
+      <p class="tot">Total: ${totPessoas} pessoa${totPessoas===1?'':'s'} · ${esc(_brl(totPessoas*val))} a cargo da MESCE (${esc(_brl(val))} por pessoa)</p>
+      <p class="rod">Ministério Extraordinário da Sagrada Comunhão Eucarística · Basílica Santuário de Nazaré · gerado pelo S.O.G.I. em ${new Date().toLocaleDateString('pt-BR')}</p>
+      <script>window.onload=()=>window.print();<\/script></body></html>`);
+    w.document.close();
+  }catch(e){ toast('Não consegui abrir o relatório. Tente de novo.','warn'); }
 };
 window.confraCobrar = function(id){
   const m = ministros.find(x=>x.id===id), r = _confraResp[id]; if(!m || !_confra) return;
@@ -2425,7 +2526,7 @@ async function modoConfraternizacao(eventoId, ministroId){
     <p style="font-size:17px;margin:0 0 4px">📅 ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}</p>
     ${ev.local?`<p style="font-size:17px;margin:0">📍 ${ev.local}</p>`:''}
     <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px 14px;margin-top:14px;font-size:15px;line-height:1.5">
-      <p style="margin:0 0 6px">${cortesia ? `🎁 <b>A Coordenação preparou uma cortesia para você:</b> a sua entrada é por conta da MESCE.${cortAcP?` Você também tem cortesia para ${cortAcP} acompanhante${cortAcP>1?'s':''}.`:''}${ev.valor>0?` Outros acompanhantes: <b>${_brl(ev.valor)}</b> por pessoa.`:''}` : proprio ? `💳 <b>Sua entrada: ${_brl(ev.valor)}.</b> Depois de confirmar, é só pagar pelo PIX.${cortAcP?` Cortesia para ${cortAcP} acompanhante${cortAcP>1?'s':''}.`:''}` : `✅ <b>Ministro em dia</b> (ou com poucos meses a ajustar na caixinha) <b>não paga nada</b>.${ev.valor>0?` Os <b>${_brl(ev.valor)} por pessoa</b> são só para os convidados.`:''}${cortAcP?` Cortesia para ${cortAcP} acompanhante${cortAcP>1?'s':''}.`:''}`}</p>
+      <p style="margin:0 0 6px">${cortesia ? `✅ <b>Sua entrada já está garantida pela Coordenação:</b> você não paga nada.${cortAcP?` A entrada de ${cortAcP} acompanhante${cortAcP>1?'s':''} também já está garantida.`:''}${ev.valor>0?` Outros acompanhantes: <b>${_brl(ev.valor)}</b> por pessoa.`:''}` : proprio ? `💳 <b>Sua entrada: ${_brl(ev.valor)}.</b> Depois de confirmar, é só pagar pelo PIX.${cortAcP?` A entrada de ${cortAcP} acompanhante${cortAcP>1?'s':''} já está garantida.`:''}` : `✅ <b>Ministro em dia</b> (ou com poucos meses a ajustar na caixinha) <b>não paga nada</b>.${ev.valor>0?` Os <b>${_brl(ev.valor)} por pessoa</b> são só para os convidados.`:''}${cortAcP?` A entrada de ${cortAcP} acompanhante${cortAcP>1?'s':''} já está garantida.`:''}`}</p>
       <p style="margin:0">🎁 Teremos ótimos brindes para sorteio! Venha confraternizar com a família MESCE. Esperamos você!</p>
     </div></div>`;
 
@@ -2464,7 +2565,7 @@ async function modoConfraternizacao(eventoId, ministroId){
     }
     document.body.innerHTML = caixa(cab + `<div style="background:#fff;border-radius:20px;padding:22px;box-shadow:0 4px 18px rgba(0,0,0,.08)">
       <p style="font-size:17px;color:#333;margin:0 0 4px">Olá, ${primeiro}!</p>
-      <p style="font-size:15px;color:#555;margin:0 0 14px">${proprio?'Sua entrada':''}${proprio&&Math.max(0,n-cortAcP)?' + ':''}${Math.max(0,n-cortAcP)?`${Math.max(0,n-cortAcP)} acompanhante${Math.max(0,n-cortAcP)>1?'s':''}`:''} × ${_brl(ev.valor)} por pessoa${cortAcP&&n?` (${Math.min(n,cortAcP)} com cortesia)`:''}</p>
+      <p style="font-size:15px;color:#555;margin:0 0 14px">${proprio?'Sua entrada':''}${proprio&&Math.max(0,n-cortAcP)?' + ':''}${Math.max(0,n-cortAcP)?`${Math.max(0,n-cortAcP)} acompanhante${Math.max(0,n-cortAcP)>1?'s':''}`:''} × ${_brl(ev.valor)} por pessoa${cortAcP&&n?` (${Math.min(n,cortAcP)} já garantido${Math.min(n,cortAcP)>1?'s':''})`:''}</p>
       <div style="background:#fdf3e2;border-radius:16px;padding:16px;text-align:center;margin-bottom:16px"><p style="font-size:14px;color:#6b4e10;margin:0 0 4px">Valor a pagar</p><p style="font-size:38px;font-weight:800;color:#6b4e10;margin:0">${_brl(aberto)}</p></div>
       <p style="font-size:16px;font-weight:700;color:#085041;margin:0 0 6px">1️⃣ Copie a chave PIX</p>
       <div style="background:#f2f9f6;border:2px dashed #0a6e57;border-radius:14px;padding:14px;text-align:center;margin-bottom:10px"><p style="font-size:13px;color:#555;margin:0 0 4px">Chave PIX (e-mail)</p><p style="font-size:19px;font-weight:800;color:#085041;margin:0;word-break:break-all">${pix}</p></div>
@@ -18670,7 +18771,7 @@ async function _confraResumoFin(){
     const sr = await getDocs(query(collection(db,'confra_respostas'), where('eventoId','==',ev.id)));
     const de = await getDoc(doc(db,'config','confra_entradas'));
     const resp = {}; sr.forEach(d=>{ const r=d.data(); resp[r.ministroId]=r; });
-    const ent = {}, cac = {}; if(de.exists()){ const x=de.data(); if(x.eventoId===ev.id){ Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) ent[k]=x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) cac[k]=x.cortAc[k]; }); } }
+    const ent = {}, cac = {}, doa = []; if(de.exists()){ const x=de.data(); if(x.eventoId===ev.id){ Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) doa.push(x.doacoes[k]); }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) ent[k]=x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) cac[k]=x.cortAc[k]; }); } }
     const val = ev.valor; let pessoas=0, recebido=0, falta=0, nCort=0; const cort=[];
     const ids = new Set([...Object.keys(resp), ...Object.keys(ent), ...Object.keys(cac)]);
     ids.forEach(id=>{
@@ -18682,6 +18783,7 @@ async function _confraResumoFin(){
       const q=(ent[id]==='cortesia'?1:0)+c;
       if(q>0){ nCort+=q; const mm=ministros.find(x=>x.id===id); const nm=mm?mm.nome:(r?.nome||id); cort.push(nm + (ent[id]==='cortesia'&&c ? ` (ele + ${c} acompanhante${c>1?'s':''})` : ent[id]==='cortesia' ? '' : ` (${c} acompanhante${c>1?'s':''})`)); }
     });
+    doa.forEach(d=>{ pessoas++; nCort++; cort.push(d.nome+' (doação)'); });
     const buffet = pessoas*val;
     return { titulo: ev.titulo||'Confraternização', valor: val, pessoas, buffet, recebido, falta, cortesias: cort, nCort, custoCortesias: nCort*val, liquido: Math.max(0, buffet-recebido-falta) };
   }catch(e){ return null; }
@@ -18810,6 +18912,7 @@ async function finRenderBalancete(){
       <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>Falta receber</span><strong>${fmt(cf.falta)}</strong></div>
       <div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0"><span>🎟️ Cortesias da coordenação (${cf.nCort})</span><strong style="color:#BA7517">${fmt(cf.custoCortesias)}</strong></div>
       <div style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0 0;margin-top:4px;border-top:1.5px solid #f3d9a6"><span><b>Fica a cargo da MESCE</b></span><strong style="color:#A32D2D">${fmt(cf.liquido)}</strong></div>
+      <button type="button" onclick="confraRelatorioProBono()" style="width:100%;margin-top:8px;padding:10px;border:1.5px solid #BA7517;border-radius:10px;background:#fff;color:#6b4e10;font-weight:700;font-size:12px;cursor:pointer">📑 Relatório de cortesias (pro bono)</button>
       ${cf.cortesias.length ? `<details style="margin-top:8px"><summary style="font-size:12px;color:#185FA5;cursor:pointer;font-weight:600">Ver quem recebeu cortesia (${cf.nCort})</summary>${cf.cortesias.map(n=>`<p style="font-size:12px;margin:5px 0 0">${String(n).replace(/</g,'&lt;')}</p>`).join('')}</details>` : ''}
     </div>` : ''}
 
