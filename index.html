@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.27.0';
+const APP_VERSAO = '21.28.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1588,7 +1588,7 @@ async function _confraMarcarEnvio(id, valor){
   if(valor){ _confraEnv[id] = Date.now(); } else { delete _confraEnv[id]; }
   try{ await setDoc(doc(db,'config','confra_envios'), { eventoId:_confra.id, enviados:{ [id]: valor ? Date.now() : 0 }, atualizadoEm:Date.now() }, { merge:true }); }
   catch(e){ toast('Não consegui guardar a marcação. Tente de novo.','warn'); }
-  if(document.getElementById('s-confra')?.style.display==='block') desenharConfra();
+  { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
 }
 // Marcação inicial única (evento ainda sem controle de envio): quem já recebeu o convite em ordem alfabética, até a Alessandra Dione Cardoso.
 let _confraAutoFeito = false;
@@ -1604,7 +1604,7 @@ async function _confraAutoInicial(){
     ord.slice(0,i+1).forEach(m=>{ if(!_confraResp[m.id] && formatarTelBR(m.tel)){ mapa[m.id] = agora; _confraEnv[m.id] = agora; } });
     await setDoc(doc(db,'config','confra_envios'), { eventoId:_confra.id, enviados:mapa, atualizadoEm:agora }, { merge:true });
   }catch(e){ console.warn('[SOGI] auto envios', e); }
-  if(document.getElementById('s-confra')?.style.display==='block') desenharConfra();
+  { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
 }
 function _waModo(){ try{ return localStorage.getItem('sogi_wa_modo')==='app' ? 'app' : 'web'; }catch(e){ return 'web'; } }
 window.confraWaModo = function(m){
@@ -1698,7 +1698,7 @@ window.renderConfra = async function(){
         if(!x && !_confraAutoFeito){ _confraAutoFeito = true; _confraAutoInicial(); return; }
         _confraEnv = {};
         if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.enviados||{}).forEach(k=>{ if(x.enviados[k]) _confraEnv[k] = x.enviados[k]; }); }
-        if(document.getElementById('s-confra')?.style.display==='block') desenharConfra();
+        { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
       }, ()=>{});
     }catch(e){}
     try{
@@ -1706,7 +1706,7 @@ window.renderConfra = async function(){
         const x = d.exists() ? d.data() : null;
         _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {};
         if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.notas||{}).forEach(k=>{ if(x.notas[k]) _confraNotas[k] = x.notas[k]; }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) _confraDoacoes[k] = x.doacoes[k]; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
-        if(document.getElementById('s-confra')?.style.display==='block') desenharConfra();
+        { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
       }, ()=>{});
     }catch(e){}
     try{
@@ -1714,8 +1714,8 @@ window.renderConfra = async function(){
         _confraResp = {};
         snap.forEach(d=>{ const r = d.data(); _confraResp[r.ministroId] = r; });
         _confraRespErro = false;
-        if(document.getElementById('s-confra')?.style.display==='block') desenharConfra();
-      }, ()=>{ _confraRespErro = true; if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); });
+        { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
+      }, ()=>{ _confraRespErro = true; { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); } });
     }catch(e){ _confraRespErro = true; }
   }
   desenharConfra();
@@ -2053,7 +2053,7 @@ window.confraSorteio = async function(){
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   _sorDesenhar();
 };
-window.sorteioFechar = function(){ document.getElementById('sorteio-ov')?.remove(); document.body.style.overflow = ''; if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); };
+window.sorteioFechar = function(){ document.getElementById('sorteio-ov')?.remove(); document.body.style.overflow = ''; { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); } };
 
 function _sorDesenhar(){
   const ov = document.getElementById('sorteio-ov'); if(!ov) return;
@@ -2390,6 +2390,32 @@ window.confraRelatorioProBono = async function(){
   }catch(e){ toast('Não consegui abrir o relatório. Tente de novo.','warn'); }
 };
 // Relação de acompanhantes: quem leva quem, quanto cada ministro deve, quem já pagou e quem falta cobrar.
+// Linhas de cobrança de um ministro: a própria entrada (se paga) e cada acompanhante, na ordem.
+// "Garantido" = entrada que a Coordenação cobriu. O que foi pago é distribuído na ordem (cada pessoa = valor do evento).
+function _confraLinhasPessoas(m){
+  const r = _confraResp[m.id], d = _confraDebito(r,null,m.id), nomes = _confraNomesAcomp(r), val = d.valor||0;
+  const rows = [];
+  if(d.proprio) rows.push({ nome:m.nome, tipo:'proprio', gar:false });
+  for(let i=0;i<d.n;i++) rows.push({ nome:nomes[i]||'', tipo:'ac', gar: i<d.cAc });
+  const pagaveis = rows.filter(x=>!x.gar);
+  let un = val>0 ? Math.min(pagaveis.length, Math.floor((d.pago+0.005)/val)) : pagaveis.length;
+  pagaveis.forEach(x=>{ x.pago = un>0; if(un>0) un--; });
+  return { rows, d };
+}
+window.confraPagUnidade = async function(id, delta){
+  const r = _confraResp[id]; if(!r || !_confra) return;
+  const val = _confra.valor||0; if(!(val>0)) return;
+  const base = Math.max(r.pago||0, r.pagoInf||0);
+  const novo = Math.max(0, Math.round((base + delta*val)*100)/100);
+  const dados = delta>0 ? { pago:novo, pagoEm:Date.now(), pagoOk:true } : { pago:novo, pagoInf:Math.min(r.pagoInf||0, novo), pagoOk:true };
+  try{
+    await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), dados, { merge:true });
+    Object.assign(r, dados);
+    toast(delta>0 ? '✓ Pagamento registrado.' : 'Pagamento desfeito.','ok');
+    if(typeof finDesenharConfra==='function') finDesenharConfra();
+    desenharConfra();
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+};
 window.confraRelacaoAcompanhantes = function(){
   if(!_confra){ toast('Não há confraternização cadastrada.','warn'); return; }
   const ev = _confra, val = ev.valor||0;
@@ -2399,18 +2425,13 @@ window.confraRelacaoAcompanhantes = function(){
   if(!lista.length){ toast('Nenhum ministro confirmado com acompanhante.','warn'); return; }
   let n=0, totAc=0, totDevido=0, totPago=0, totAberto=0; const linhas=[], devedores=[];
   lista.forEach(m=>{
-    const r=_confraResp[m.id], d=_confraDebito(r,null,m.id), nomes=_confraNomesAcomp(r);
-    const situ = d.devido<=0 ? '<span class="ok">Tudo garantido</span>'
-      : d.aberto<=0 ? (d.informado ? '<span class="aten">Informou o pagamento · conferir</span>' : '<span class="ok">✓ Pago</span>')
-      : `<span class="dev">Falta ${esc(_brl(d.aberto))}</span>${d.pago>0?` <small>(pagou ${esc(_brl(d.pago))})</small>`:''}`;
+    const { rows, d } = _confraLinhasPessoas(m);
     totDevido += d.devido; totPago += Math.min(d.pago,d.devido); totAberto += d.aberto;
     if(d.aberto>0) devedores.push({m,d});
-    const rows=[];
-    if(d.proprio) rows.push({nome:m.nome+' (própria entrada)', gar:false});
-    for(let i=0;i<d.n;i++){ rows.push({nome: nomes[i]||'', gar: i<d.cAc}); }
-    rows.forEach((x,i)=>{
-      n++; if(!x.nome.includes('própria entrada')) totAc++;
-      linhas.push(`<tr><td class="n">${n}</td><td>${x.nome?esc(x.nome):'<i>(nome não informado)</i>'}</td><td>${esc(m.nome)}</td><td style="text-align:right">${x.gar?'—':esc(_brl(val))}</td><td>${i===0?situ:''}${(x.gar && d.devido>0)?'<small>garantido</small>':''}</td></tr>`);
+    rows.forEach(x=>{
+      n++; if(x.tipo==='ac') totAc++;
+      const sit = x.gar ? '<small>garantido</small>' : (x.pago ? (d.informado ? '<span class="aten">Informou · conferir</span>' : '<span class="ok">✓ Pago</span>') : `<span class="dev">Falta ${esc(_brl(val))}</span>`);
+      linhas.push(`<tr><td class="n">${n}</td><td>${x.nome?esc(x.nome):'<i>(nome não informado)</i>'}${x.tipo==='proprio'?' <small>(própria entrada)</small>':''}</td><td>${esc(m.nome)}</td><td style="text-align:right">${x.gar?'—':esc(_brl(val))}</td><td>${sit}</td></tr>`);
     });
   });
   const cobrar = devedores.sort((a,b)=>a.m.nome.localeCompare(b.m.nome,'pt-BR')).map(({m,d})=>`<tr><td><b>${esc(m.nome)}</b></td><td>${esc(m.tel?formatarTelBR(m.tel)||m.tel:'sem telefone')}</td><td style="text-align:right"><b>${esc(_brl(d.aberto))}</b></td></tr>`).join('');
@@ -18257,6 +18278,7 @@ window.renderFinanceiro = async function(usarCache){
       <button id="fin-tab-pag" onclick="finTab('pag')" style="flex:1;min-width:80px;padding:9px;border:none;border-radius:8px;background:#085041;color:white;font-size:12px;font-weight:600;cursor:pointer">💵 Mensalidades</button>
       <button id="fin-tab-rec" onclick="finTab('rec')" style="flex:1;min-width:80px;padding:9px;border:none;border-radius:8px;background:#eee;color:#888;font-size:12px;font-weight:600;cursor:pointer">➕ Entradas</button>
       <button id="fin-tab-desp" onclick="finTab('desp')" style="flex:1;min-width:80px;padding:9px;border:none;border-radius:8px;background:#eee;color:#888;font-size:12px;font-weight:600;cursor:pointer">🧾 Saídas</button>
+      <button id="fin-tab-conf" onclick="finTab('conf')" style="flex:1;min-width:80px;padding:9px;border:none;border-radius:9px;background:#eee;color:#888;font-size:12px;font-weight:700;cursor:pointer">🎉 Confra</button>
       <button id="fin-tab-bal" onclick="finTab('bal')" style="flex:1;min-width:80px;padding:9px;border:none;border-radius:8px;background:#eee;color:#888;font-size:12px;font-weight:600;cursor:pointer">📊 Balancete</button>
     </div>
 
@@ -18272,16 +18294,68 @@ window.finTrocarMes = async function(mk){
   renderFinanceiro(true);
 };
 
+// ===== Painel da Confraternização dentro do Financeiro (para a Financeira) =====
+window.finRenderConfra = async function(){
+  const cont = document.getElementById('fin-conteudo'); if(!cont) return;
+  cont.innerHTML = '<p style="font-size:12px;color:#888;padding:10px 0">Carregando a confraternização...</p>';
+  try{ await renderConfra(); }catch(e){}
+  finDesenharConfra();
+};
+window.finDesenharConfra = function(){
+  const cont = document.getElementById('fin-conteudo');
+  if(!cont || !window._finConfraAtivo || window._finTabAtual!=='conf') return;
+  const ev = _confra;
+  if(!ev){ cont.innerHTML = '<p style="font-size:13px;color:#888;padding:14px 0">Não há confraternização cadastrada ainda.</p>'; return; }
+  const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const val = ev.valor||0, t = _confraTotais(), f = _confraFinanceiro();
+  const doa = Object.keys(_confraDoacoes).length;
+  const kpi = (n,l,c)=>`<div style="flex:1;min-width:90px;background:#fff;border:1.5px solid #e6ece9;border-radius:12px;padding:10px;text-align:center"><b style="display:block;font-size:17px;color:${c||'#085041'}">${n}</b><span style="font-size:10px;color:#666">${l}</span></div>`;
+  const btn = (fn,txt)=>`<button type="button" onclick="${fn}" style="flex:1;min-width:140px;padding:11px;border:1.5px solid #185FA5;border-radius:10px;background:#fff;color:#185FA5;font-size:12px;font-weight:700;cursor:pointer">${txt}</button>`;
+  const comCobranca = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && ((_confraResp[m.id].acompanhantes||0)>0 || _confraEntradas[m.id]==='propria')).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const cartoes = comCobranca.map(m=>{
+    const { rows, d } = _confraLinhasPessoas(m);
+    const status = d.devido<=0 ? '<span style="color:#0a6e57;font-weight:700">Tudo garantido</span>' : d.aberto<=0 ? (d.informado?'<span style="color:#7a5600;font-weight:700">Informou o pagamento</span>':'<span style="color:#0a6e57;font-weight:700">✓ Pago</span>') : `<span style="color:#A32D2D;font-weight:700">Falta ${_brl(d.aberto)}</span>`;
+    const linhas = rows.map(x=>{
+      const nome = (x.nome?esc(x.nome):'<i style="color:#999">(nome não informado)</i>') + (x.tipo==='proprio'?' <small style="color:#777">(própria entrada)</small>':'');
+      const acao = x.gar ? '<span style="font-size:11px;color:#777">garantido</span>'
+        : x.pago ? `<button type="button" onclick="confraPagUnidade('${m.id}',-1)" style="border:1.5px solid #ccc;background:#fff;color:#666;border-radius:8px;padding:8px 10px;font-size:12px;cursor:pointer">✓ Pago · desfazer</button>`
+        : `<button type="button" onclick="confraPagUnidade('${m.id}',1)" style="border:none;background:#0A6E58;color:#fff;border-radius:8px;padding:10px 12px;font-size:13px;font-weight:700;cursor:pointer">✔ Recebi ${_brl(val)}</button>`;
+      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #f0f0f0"><div style="flex:1;font-size:14px">${nome}</div>${acao}</div>`;
+    }).join('');
+    const conferir = d.informado ? `<button type="button" onclick="confraConferirPix('${m.id}',true)" style="width:100%;margin:6px 0 0;padding:10px;border:none;border-radius:10px;background:#BA7517;color:#fff;font-weight:700;font-size:13px;cursor:pointer">✔ Conferi no extrato — recebi</button>` : '';
+    return `<div style="background:#fff;border:1.5px solid ${d.aberto>0?'#f3c9c9':'#d6e3dd'};border-radius:14px;padding:12px 14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b style="font-size:15px">${esc(m.nome)}</b><span style="font-size:12px">${status}</span></div>${linhas}${conferir}</div>`;
+  }).join('');
+  const todos = ministros.filter(m=>m.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(m=>{
+    const r=_confraResp[m.id]; const st = r ? (r.status==='sim'?'✓ Vai'+(r.acompanhantes?` + ${r.acompanhantes}`:''):'✕ Não vai') : 'Sem resposta';
+    const cor = r ? (r.status==='sim'?'#0a6e57':'#A32D2D') : '#888';
+    return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid #f0f0f0;font-size:13px"><span>${esc(m.nome)}</span><b style="color:${cor}">${st}</b></div>`;
+  }).join('');
+  cont.innerHTML = `
+    <div style="background:linear-gradient(135deg,#085041,#0a6e57);border-radius:14px;padding:14px;color:#fff;margin-bottom:10px">
+      <p style="font-size:16px;font-weight:800;margin:0">🎉 ${esc(ev.titulo||'Confraternização')}</p>
+      <p style="font-size:12px;margin:4px 0 0;opacity:.9">${esc(_confraDataLonga(ev.data))}${ev.hora?' às '+esc(ev.hora):''}${ev.local?' · '+esc(ev.local):''} · ${_brl(val)} por pessoa</p>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${kpi(t.total,'Pessoas p/ buffet')}${kpi(t.acomp,'Acompanhantes')}${kpi(_brl(f.devido),'A receber')}${kpi(_brl(f.pago),'Já recebido','#0a6e57')}${kpi(_brl(f.aberto),'Em aberto','#A32D2D')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${kpi(t.sim,'Ministros vão')}${kpi(t.nao,'Não vão')}${kpi(t.sem,'Sem resposta','#888')}${kpi(f.nCort+' · '+_brl(f.custoCortesias),'Cortesias/doações (custo MESCE)','#BA7517')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
+      ${btn('confraRelacaoAcompanhantes()','👥 Relação de acompanhantes')}${btn('confraRelatorioProBono()','📑 Relatório de cortesias')}${btn('confraImprimirLista()','🖨️ Lista para o buffet')}${btn('confraCopiarResumo()','📋 Copiar resumo')}${btn('confraCSV()','📊 Planilha (CSV)')}
+    </div>
+    <p style="font-size:13px;font-weight:800;margin:0 0 6px;color:#085041">Quem leva acompanhante (${comCobranca.length}) — toque em "Recebi" quando pagar</p>
+    ${cartoes || '<p style="font-size:13px;color:#888">Nenhum ministro confirmado com acompanhante ainda.</p>'}
+    <details style="margin-top:12px"><summary style="font-size:13px;font-weight:700;color:#185FA5;cursor:pointer">Todos os ministros e respostas (${ministros.filter(m=>m.ativo!==false).length})</summary>${todos}</details>`;
+};
 window.finTab = function(qual){
   window._finTabAtual = qual;
-  const tp=document.getElementById('fin-tab-pag'), td=document.getElementById('fin-tab-desp'), tb=document.getElementById('fin-tab-bal'), tr=document.getElementById('fin-tab-rec');
-  [tp,tr,tb,td].forEach(b=>{ if(b){ b.style.background='#eee'; b.style.color='#888'; } });
-  const mapa = {pag:tp, rec:tr, bal:tb, desp:td};
+  const tp=document.getElementById('fin-tab-pag'), td=document.getElementById('fin-tab-desp'), tb=document.getElementById('fin-tab-bal'), tr=document.getElementById('fin-tab-rec'), tc=document.getElementById('fin-tab-conf');
+  [tp,tr,tb,td,tc].forEach(b=>{ if(b){ b.style.background='#eee'; b.style.color='#888'; } });
+  window._finConfraAtivo = (qual==='conf');
+  const mapa = {pag:tp, rec:tr, bal:tb, desp:td, conf:tc};
   const ativo = mapa[qual] || tp;
   if(ativo){ ativo.style.background='#085041'; ativo.style.color='white'; }
   if(qual==='pag') finRenderPagamentos();
   else if(qual==='rec') finRenderReceitas();
   else if(qual==='bal') finRenderBalancete();
+  else if(qual==='conf') finRenderConfra();
   else finRenderDespesas();
 };
 
