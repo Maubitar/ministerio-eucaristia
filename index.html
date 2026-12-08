@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.26.0';
+const APP_VERSAO = '21.26.1';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -18021,6 +18021,14 @@ function finMesKeyAtual(){
 }
 const FIN_CONTAS_NOME = { cofre:'🔒 Cofre', banco1:'🏦 Banco 1', banco2:'🏦 Banco 2' };
 function finLocalNome(local){ return FIN_CONTAS_NOME[local] || FIN_CONTAS_NOME.cofre; }
+// Em que conta cai cada mensalidade paga: Pix → Banco 1; dinheiro → Cofre (cofre é só dinheiro).
+// Mês coberto por crédito antigo continua na conta padrão configurada.
+function _finContaMensalidade(reg){
+  const f = reg && reg.forma;
+  if(f==='pix') return 'banco1';
+  if(f==='credito') return (_finConfig && _finConfig.localMensalidade) || 'cofre';
+  return 'cofre';
+}
 
 async function carregarFinanceiro(){
   try{
@@ -18056,12 +18064,18 @@ async function carregarPagamentosMes(mesKey){
   }catch(e){ _finPagosMes={}; }
 }
 
-window.renderFinanceiro = async function(){
+window.renderFinanceiro = async function(usarCache){
+  // usarCache === true: redesenha na hora com o que já está na tela (sem internet), usado a cada lançamento.
+  usarCache = (usarCache === true);
   const cont = document.getElementById('financeiro-body');
-  if(cont) cont.innerHTML = '<p style="font-size:12px;color:#888;padding:10px 0">Carregando financeiro...</p>';
+  if(!usarCache && cont) cont.innerHTML = '<p style="font-size:12px;color:#888;padding:10px 0">Carregando financeiro...</p>';
   if(!_finMesSel) _finMesSel = finMesKeyAtual();
-  await carregarFinanceiro();
-  await carregarPagamentosMes(_finMesSel);
+  if(!usarCache){
+    await carregarFinanceiro();
+    await carregarPagamentosMes(_finMesSel);
+  } else {
+    _finPagosMes = _finPagosTodos[_finMesSel] || (_finPagosTodos[_finMesSel] = {});
+  }
 
   // Cálculos do mês
   const valor = Number(_finConfig.valorMensalidade)||15;
@@ -18075,18 +18089,23 @@ window.renderFinanceiro = async function(){
   let totalArrecadadoGeral = 0;
   const mensalidadesPorConta = {cofre:0, banco1:0, banco2:0};
   try{
-    const snapPag = await getDocs(collection(db,'financeiro'));
-    _finPagosTodos = {};
-    snapPag.docs.forEach(d=>{
-      if(d.id.startsWith('pag_')){
-        const mesKey = d.id.slice(4);
-        const pagos = d.data().pagos||{};
-        _finPagosTodos[mesKey] = pagos;
-        const qtd = Object.values(pagos).filter(p=>p.pago).length;
-        const valorMes = qtd * valor;
-        totalArrecadadoGeral += valorMes;
-        mensalidadesPorConta[localMensalidade] = (mensalidadesPorConta[localMensalidade]||0) + valorMes;
-      }
+    let fontes;
+    if(usarCache){
+      fontes = Object.keys(_finPagosTodos).map(mk=>({ mesKey:mk, pagos:_finPagosTodos[mk]||{} }));
+    } else {
+      const snapPag = await getDocs(collection(db,'financeiro'));
+      _finPagosTodos = {};
+      fontes = snapPag.docs.filter(d=>d.id.startsWith('pag_')).map(d=>({ mesKey:d.id.slice(4), pagos:d.data().pagos||{} }));
+      fontes.forEach(f=>{ _finPagosTodos[f.mesKey] = f.pagos; });
+    }
+    fontes.forEach(f=>{
+      Object.values(f.pagos).forEach(p=>{
+        if(p && p.pago){
+          totalArrecadadoGeral += valor;
+          const c = _finContaMensalidade(p);
+          mensalidadesPorConta[c] = (mensalidadesPorConta[c]||0) + valor;
+        }
+      });
     });
     _finPagosMes = _finPagosTodos[_finMesSel] || (_finPagosTodos[_finMesSel] = {});
   }catch(e){}
@@ -18187,8 +18206,9 @@ window.renderFinanceiro = async function(){
 
 window.finTrocarMes = async function(mk){
   _finMesSel = mk;
-  await carregarPagamentosMes(mk);
-  renderFinanceiro();
+  if(!_finPagosTodos[mk]) _finPagosTodos[mk] = {};
+  _finPagosMes = _finPagosTodos[mk];
+  renderFinanceiro(true);
 };
 
 window.finTab = function(qual){
@@ -18759,8 +18779,13 @@ async function atualizarTotaisFin(){
   const valor = Number(_finConfig.valorMensalidade)||15;
   const ativos = ministros.filter(m=>m.ativo!==false);
   const pagosCount = ativos.filter(m=>_finPagosMes[m.id]?.pago).length;
-  // atualiza os cards de resumo se existirem
-  renderFinanceiro();
+  // redesenha na hora (sem ir à internet), mantendo a busca digitada e a posição da tela
+  const busca = document.getElementById('fin-busca')?.value || '';
+  const y = window.scrollY;
+  await renderFinanceiro(true);
+  const b = document.getElementById('fin-busca');
+  if(b && busca){ b.value = busca; finRenderPagamentos2(busca); }
+  window.scrollTo(0, y);
 }
 
 // Resumo da confraternização para o Financeiro (lê os dados da confra; nada é duplicado nem altera os totais)
@@ -18799,12 +18824,14 @@ async function finRenderBalancete(){
 
   let snapFin;
   try{ snapFin = await getDocs(collection(db,'financeiro')); }catch(e){ snapFin={docs:[]}; }
-  const pagosPorMes = {};
+  const pagosPorMes = {}, pagosContaPorMes = {};
   snapFin.docs.forEach(d=>{
     if(d.id.startsWith('pag_')){
       const mk = d.id.slice(4);
       const pagos = d.data().pagos||{};
       pagosPorMes[mk] = Object.values(pagos).filter(p=>p.pago).length;
+      pagosContaPorMes[mk] = {cofre:0, banco1:0, banco2:0};
+      Object.values(pagos).forEach(p=>{ if(p && p.pago){ const c = _finContaMensalidade(p); pagosContaPorMes[mk][c] = (pagosContaPorMes[mk][c]||0) + 1; } });
     }
   });
 
@@ -18837,7 +18864,7 @@ async function finRenderBalancete(){
     const desp = despesasPorMes[mk]||{cofre:0,banco1:0,banco2:0};
     let entradas=0, saidas=0;
     ['cofre','banco1','banco2'].forEach(c=>{
-      const entradaConta = (rec[c]||0) + (c===localMensalidade?valorMensalidades:0);
+      const entradaConta = (rec[c]||0) + ((pagosContaPorMes[mk]?.[c]||0) * valor);
       const saidaConta = desp[c]||0;
       entradas += entradaConta; saidas += saidaConta;
       entradasContaAno[c] += entradaConta; saidasContaAno[c] += saidaConta;
@@ -19112,14 +19139,16 @@ window.salvarDespesa = async function(){
   try{
     if(editId){
       await setDoc(doc(db,'despesas',editId), {descricao, valor, data, local}, {merge:true});
+      _finDespesas = _finDespesas.map(x=>x.id===editId ? {...x, descricao, valor, data, local} : x);
       toast('✓ Saída atualizada!');
     } else {
-      await addDoc(collection(db,'despesas'), {descricao, valor, data, local, criadoEm:serverTimestamp()});
+      const ref = await addDoc(collection(db,'despesas'), {descricao, valor, data, local, criadoEm:serverTimestamp()});
+      _finDespesas = [{id:ref.id, descricao, valor, data, local}, ..._finDespesas];
       toast('✓ Saída registrada!');
     }
+    _finDespesas.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
     document.getElementById('modal-despesa').style.display='none';
-    await carregarFinanceiro();
-    renderFinanceiro();
+    renderFinanceiro(true);
   }catch(e){ toast('Erro ao salvar: '+e.message,'err'); }
 };
 
@@ -19129,9 +19158,9 @@ window.excluirDespesa = async function(id){
   if(!confirm(`Excluir a saída "${d.descricao}" (R$ ${(Number(d.valor)||0).toFixed(2)})?`)) return;
   try{
     await deleteDoc(doc(db,'despesas',id));
+    _finDespesas = _finDespesas.filter(x=>x.id!==id);
     toast('✓ Saída excluída.');
-    await carregarFinanceiro();
-    renderFinanceiro();
+    renderFinanceiro(true);
   }catch(e){ toast('Erro ao excluir: '+e.message,'err'); }
 };
 
@@ -19196,16 +19225,19 @@ window.salvarReceita = async function(){
   try{
     if(editId){
       await setDoc(doc(db,'receitas',editId), {descricao, valor, data, local}, {merge:true});
+      _finReceitas = _finReceitas.map(x=>x.id===editId ? {...x, descricao, valor, data, local} : x);
       toast('✓ Entrada atualizada!');
     } else {
       const novo = {descricao, valor, data, local, criadoEm:serverTimestamp()};
       if(document.getElementById('modal-receita').dataset.tipo==='ex-ministro') novo.tipo = 'ex-ministro';
-      await addDoc(collection(db,'receitas'), novo);
+      const ref = await addDoc(collection(db,'receitas'), novo);
+      const { criadoEm, ...semData } = novo;
+      _finReceitas = [{id:ref.id, ...semData}, ..._finReceitas];
       toast('✓ Entrada registrada!');
     }
+    _finReceitas.sort((a,b)=>(b.data||'').localeCompare(a.data||''));
     document.getElementById('modal-receita').style.display='none';
-    await carregarFinanceiro();
-    renderFinanceiro();
+    renderFinanceiro(true);
   }catch(e){ toast('Erro ao salvar: '+e.message,'err'); }
 };
 
@@ -19215,9 +19247,9 @@ window.excluirReceita = async function(id){
   if(!confirm(`Excluir a entrada "${r.descricao}" (R$ ${(Number(r.valor)||0).toFixed(2)})?`)) return;
   try{
     await deleteDoc(doc(db,'receitas',id));
+    _finReceitas = _finReceitas.filter(x=>x.id!==id);
     toast('✓ Entrada excluída.');
-    await carregarFinanceiro();
-    renderFinanceiro();
+    renderFinanceiro(true);
   }catch(e){ toast('Erro ao excluir: '+e.message,'err'); }
 };
 
@@ -19273,7 +19305,7 @@ window.salvarConfigFin = async function(){
     await setDoc(doc(db,'financeiro','config'), _finConfig);
     document.getElementById('modal-fin-config').style.display='none';
     toast('✓ Configurações atualizadas!');
-    renderFinanceiro();
+    renderFinanceiro(true);
   }catch(e){ toast('Erro ao salvar: '+e.message,'err'); }
 };
 
