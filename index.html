@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.28.0';
+const APP_VERSAO = '21.29.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1881,6 +1881,8 @@ function desenharConfra(){
       <button type="button" class="cf-btn cf-prim" onclick="confraImprimirLista()" ${t.sim?'':'disabled'}>🖨️ Lista de presença para o buffet</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraCopiarResumo()">📋 Copiar resumo para o buffet</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraRelacaoAcompanhantes()">👥 Relação de acompanhantes (cobrança)</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinha()">⚠️ Confirmaram e não estão em dia (caixinha)</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraAvisarCaixinha()">📲 Avisar quem confirmou e não acertou a caixinha</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraDoacao()">🤝 Doação de entrada (pro bono)</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioProBono()">📑 Relatório de cortesias (pro bono)</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraCSV()">📥 Baixar planilha</button>
@@ -2453,6 +2455,77 @@ window.confraRelacaoAcompanhantes = function(){
     <p class="rod">Ministério Extraordinário da Sagrada Comunhão Eucarística · Basílica Santuário de Nazaré · gerado pelo S.O.G.I. em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p>
     <script>window.onload=()=>window.print();<\/script></body></html>`);
   w.document.close();
+};
+// Quem disse SIM na confraternização mas tem mensalidade da caixinha pendente (regra: confirmou = precisa estar em dia).
+// Lê direto da nuvem, então funciona na tela da Confraternização e na aba Confra do Financeiro.
+async function _confraCaixinhaPendentes(){
+  if(!_confra) return null;
+  const ev = _confra;
+  const dc = await getDoc(doc(db,'financeiro','config'));
+  const valor = Number(dc.exists() ? dc.data().valorMensalidade : 0) || Number(_finConfig && _finConfig.valorMensalidade) || 15;
+  const sn = await getDocs(collection(db,'financeiro'));
+  const pagos = {}; let creditos = {};
+  sn.docs.forEach(d=>{ if(d.id.startsWith('pag_')) pagos[d.id.slice(4)] = d.data().pagos||{}; else if(d.id==='creditos') creditos = d.data().saldos||{}; });
+  const hoje = new Date(), anoEv = parseInt(String(ev.data||'').slice(0,4)) || hoje.getFullYear();
+  const ate = hoje.getFullYear()===anoEv ? hoje.getMonth()+1 : (hoje.getFullYear()>anoEv ? 12 : 0);
+  const lista = [];
+  ministros.filter(m=>m.ativo!==false && _confraResp[m.id]?.status==='sim').forEach(m=>{
+    if(_confraEntradas[m.id]==='cortesia') return;   // entrada garantida pela Coordenação: não se olha a caixinha
+    const pend = [];
+    for(let i=0;i<ate;i++){ const mk = FIN_MESES[i]+anoEv; if(!(pagos[mk] && pagos[mk][m.id] && pagos[mk][m.id].pago)) pend.push(i); }
+    if(!pend.length) return;
+    const devido = pend.length*valor, cred = Number(creditos[m.id])||0;
+    if(cred >= devido) return;   // saldo de crédito cobre os meses pendentes
+    lista.push({ m, pend, devido, cred, ac:(_confraResp[m.id].acompanhantes||0) });
+  });
+  lista.sort((a,b)=>b.pend.length-a.pend.length || a.m.nome.localeCompare(b.m.nome,'pt-BR'));
+  return { lista, valor, ate, anoEv };
+}
+window.confraRelatorioCaixinha = async function(){
+  try{
+    const r = await _confraCaixinhaPendentes();
+    if(!r){ toast('Não há confraternização cadastrada.','warn'); return; }
+    if(!r.lista.length){ toast('✓ Todos os que confirmaram estão em dia com a caixinha.','ok'); return; }
+    const ev = _confra, esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    const nomesMes = i=>FIN_MESES_NOME[FIN_MESES[i]].slice(0,3);
+    const linhas = r.lista.map((x,k)=>`<tr><td class="n">${k+1}</td><td><b>${esc(x.m.nome)}</b></td><td>${esc(x.m.tel?(formatarTelBR(x.m.tel)||x.m.tel):'sem telefone')}</td><td>${x.pend.map(nomesMes).join(', ')}</td><td style="text-align:center">${x.pend.length}</td><td style="text-align:right"><b>${esc(_brl(x.devido))}</b></td></tr>`).join('');
+    const tot = r.lista.reduce((t,x)=>t+x.devido,0);
+    const w = window.open('', '_blank');
+    if(!w){ toast('Permita pop-ups para abrir o relatório.','warn'); return; }
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Confirmaram e não estão em dia — ${esc(ev.titulo)}</title><style>
+      body{font-family:Arial,sans-serif;color:#222;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#085041}p{margin:2px 0;font-size:13px}
+      table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}th{background:#085041;color:#fff;text-align:left;padding:7px 8px}
+      td{padding:7px 8px;border-bottom:1px solid #ddd}td.n{width:30px;color:#888}tr{page-break-inside:avoid}
+      .rest{display:inline-block;background:#fcebeb;color:#7a1f1f;border:1.5px solid #A32D2D;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;margin-top:8px}.rod{margin-top:18px;font-size:10px;color:#999}
+    </style></head><body>
+      <h1>Confirmaram presença e não estão em dia com a caixinha</h1>
+      <p>${esc(ev.titulo)} — ${esc(_confraDataLonga(ev.data))}${ev.prazo?` · prazo para acertar: ${esc(ev.prazo.split('-').reverse().join('/'))}`:''}</p>
+      <span class="rest">DOCUMENTO RESTRITO — Coordenação e Financeiro.</span>
+      <table><thead><tr><th>#</th><th>Ministro(a)</th><th>Telefone</th><th>Meses pendentes</th><th style="text-align:center">Qtd</th><th style="text-align:right">Valor</th></tr></thead><tbody>${linhas}</tbody></table>
+      <p style="margin-top:12px;font-size:14px"><b>${r.lista.length}</b> ministro${r.lista.length>1?'s':''} · total pendente <b>${esc(_brl(tot))}</b> (${esc(_brl(r.valor))} por mês)</p>
+      <p style="font-size:11px;color:#777;margin-top:6px">Meses contados de janeiro até o mês atual, conforme os pagamentos lançados no Financeiro. Quem tem saldo de crédito que cobre os meses pendentes não aparece aqui.</p>
+      <p class="rod">Ministério Extraordinário da Sagrada Comunhão Eucarística · Basílica Santuário de Nazaré · gerado pelo S.O.G.I. em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p>
+      <script>window.onload=()=>window.print();<\/script></body></html>`);
+    w.document.close();
+  }catch(e){ console.warn('[SOGI] relatório caixinha', e); toast('Não consegui gerar o relatório. Tente de novo.','warn'); }
+};
+window.confraAvisarCaixinha = async function(){
+  try{
+    const r = await _confraCaixinhaPendentes();
+    if(!r){ toast('Não há confraternização cadastrada.','warn'); return; }
+    if(!r.lista.length){ toast('✓ Todos os que confirmaram estão em dia com a caixinha.','ok'); return; }
+    const comTel = r.lista.filter(x=>formatarTelBR(x.m.tel));
+    const semTel = r.lista.length - comTel.length;
+    if(!comTel.length){ toast('Nenhum deles tem telefone válido.','warn'); return; }
+    if(!confirm(`Avisar ${comTel.length} ministro(s) que confirmaram e têm caixinha pendente?${semTel?`\n\n${semTel} sem telefone ficam de fora.`:''}\n\nO WhatsApp abre um por vez. Envie e toque em "✔ Enviei" aqui.`)) return;
+    const ev = _confra, prazo = ev.prazo ? ev.prazo.split('-').reverse().join('/') : '';
+    const msg = x=>{
+      const nome = (x.m.nome||'').split(' ')[0];
+      const meses = x.pend.map(i=>FIN_MESES_NOME[FIN_MESES[i]]).join(', ');
+      return `Olá, ${nome}! 🙏\n\nVocê confirmou presença na *${ev.titulo||'Confraternização'}*, e ficamos felizes com isso. Como combinado, quem confirma precisa estar *em dia com a caixinha*.\n\nPelo nosso controle, constam em aberto: *${meses}* (${_brl(x.devido)}).\n\nPara o seu nome constar na lista final do buffet e da portaria, *faça o acerto${prazo?` até ${prazo}`:''}* ou procure a Coordenação para conversarmos. Estamos à disposição para ajudar no que for preciso.\n\nSe já pagou, por favor nos avise para conferirmos. Contamos com você!\n_Coordenação MESCE — Basílica de Nazaré_`;
+    };
+    filaWhatsIniciar(comTel.map(x=>({ nome:x.m.nome, aoEnviar:()=>_confraMarcarEnvio('caixinha_'+x.m.id, true), url:`https://wa.me/${formatarTelBR(x.m.tel)}?text=${encodeURIComponent(msg(x))}` })), 'sogi_zap_confra');
+  }catch(e){ console.warn('[SOGI] avisar caixinha', e); toast('Não consegui montar a lista. Tente de novo.','warn'); }
 };
 window.confraCobrar = function(id){
   const m = ministros.find(x=>x.id===id), r = _confraResp[id]; if(!m || !_confra) return;
@@ -18338,7 +18411,7 @@ window.finDesenharConfra = function(){
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${kpi(t.total,'Pessoas p/ buffet')}${kpi(t.acomp,'Acompanhantes')}${kpi(_brl(f.devido),'A receber')}${kpi(_brl(f.pago),'Já recebido','#0a6e57')}${kpi(_brl(f.aberto),'Em aberto','#A32D2D')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${kpi(t.sim,'Ministros vão')}${kpi(t.nao,'Não vão')}${kpi(t.sem,'Sem resposta','#888')}${kpi(f.nCort+' · '+_brl(f.custoCortesias),'Cortesias/doações (custo MESCE)','#BA7517')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
-      ${btn('confraRelacaoAcompanhantes()','👥 Relação de acompanhantes')}${btn('confraRelatorioProBono()','📑 Relatório de cortesias')}${btn('confraImprimirLista()','🖨️ Lista para o buffet')}${btn('confraCopiarResumo()','📋 Copiar resumo')}${btn('confraCSV()','📊 Planilha (CSV)')}
+      ${btn('confraRelatorioCaixinha()','⚠️ Confirmaram e não estão em dia')}${btn('confraAvisarCaixinha()','📲 Avisar caixinha pendente')}${btn('confraRelacaoAcompanhantes()','👥 Relação de acompanhantes')}${btn('confraRelatorioProBono()','📑 Relatório de cortesias')}${btn('confraImprimirLista()','🖨️ Lista para o buffet')}${btn('confraCopiarResumo()','📋 Copiar resumo')}${btn('confraCSV()','📊 Planilha (CSV)')}
     </div>
     <p style="font-size:13px;font-weight:800;margin:0 0 6px;color:#085041">Quem leva acompanhante (${comCobranca.length}) — toque em "Recebi" quando pagar</p>
     ${cartoes || '<p style="font-size:13px;color:#888">Nenhum ministro confirmado com acompanhante ainda.</p>'}
