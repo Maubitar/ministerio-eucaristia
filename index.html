@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.33.0';
+const APP_VERSAO = '21.34.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1780,6 +1780,8 @@ function _confraTotais(){
 function desenharConfra(){
   const cont = document.getElementById('confra-body');
   if(!cont) return;
+  _confraNovosAuto();
+  if(document.getElementById('modal-confra-rel')) _confraRelCxDesenhar();
   const ev = _confra;
   const form = `
     <details class="cf-det" ${ev?'':'open'}>
@@ -1916,7 +1918,7 @@ function desenharConfra(){
         </div></details>
       <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">💰</span><span class="cf-grp-n">Caixinha<small>Quem confirmou e não está em dia</small></span></summary>
         <div class="cf-grp-b cf-grid">
-          <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinha()">⚠️ Relatório da caixinha</button>
+          <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinha()">⚠️ Relatório da caixinha (cobrar)</button>
           <button type="button" class="cf-btn cf-sec" onclick="confraAvisarCaixinha()">📲 Avisar quem não acertou</button>
           <button type="button" class="cf-btn cf-sec" onclick="confraNovos()">📅 Ministros que entraram no meio do ano</button>
         </div></details>
@@ -2512,6 +2514,59 @@ function _confraCxInicio(m, ano){
   if(a > ano) return 12;
   return Math.max(0, Math.min(11, mes));
 }
+// Quem disse SIM e não está em dia com a caixinha (independe da entrada: cortesia/paga). Convidados marcados ficam de fora.
+async function _confraListaCaixinha(){
+  const r = await _confraCaixinhaPendentes(true, true);
+  if(!r) return null;
+  r.lista = r.lista.filter(x=>_confraResp[x.m.id]?.status==='sim' && !_confraIsentos[x.m.id]);
+  return r;
+}
+function _confraMsgCaixinha(x){
+  const ev = _confra, prazo = ev.prazo ? ev.prazo.split('-').reverse().join('/') : '';
+  const nome = (x.m.nome||'').split(' ')[0];
+  const meses = x.pend.map(i=>FIN_MESES_NOME[FIN_MESES[i]]).join(', ');
+  return `Olá, ${nome}! 🙏\n\nVocê confirmou presença na *${ev.titulo||'Confraternização'}*, e ficamos felizes com isso. Como combinado, quem confirma precisa estar *em dia com a caixinha*.\n\nPelo nosso controle, constam em aberto: *${meses}* (${_brl(x.devido)}).\n\nPara o seu nome constar na lista final do buffet e da portaria, *faça o acerto${prazo?` até ${prazo}`:''}* ou procure a Coordenação para conversarmos. Estamos à disposição para ajudar no que for preciso.\n\nSe já pagou, por favor nos avise para conferirmos. Contamos com você!\n_Coordenação MESCE — Basílica de Nazaré_`;
+}
+let _relCxLista = null;
+function _confraRelCxDesenhar(){
+  const box = document.getElementById('cfr-corpo'); if(!box || !_relCxLista) return;
+  const L = _relCxLista, esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const tot = L.lista.reduce((t,x)=>t+x.devido,0);
+  const cobrados = L.lista.filter(x=>_confraEnv['caixinha_'+x.m.id]).length;
+  const faltam = L.lista.filter(x=>!_confraEnv['caixinha_'+x.m.id] && formatarTelBR(x.m.tel)).length;
+  const mesesTxt = x=>{ const n = x.pend.length, ab = i=>FIN_MESES_NOME[FIN_MESES[i]].slice(0,3); return n<=4 ? x.pend.map(ab).join(' · ') : `${ab(x.pend[0])} a ${ab(x.pend[n-1])}`; };
+  const linhas = L.lista.map(x=>{
+    const id = x.m.id, tel = formatarTelBR(x.m.tel), env = _confraEnv['caixinha_'+id];
+    const tags = (_confraEntradas[id]==='cortesia'?'<span class="cfr-tag">Cortesia na entrada</span>':_confraEntradas[id]==='propria'?'<span class="cfr-tag">Paga a própria entrada</span>':'') + (_confraRetirados[id]?'<span class="cfr-tag cfr-tag-v">Fora da lista</span>':'');
+    const quando = env ? new Date(env).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) : '';
+    const btn = !tel ? '<span class="cfr-sem">Sem telefone</span>'
+      : env ? `<button type="button" class="cfr-b cfr-b-ok" onclick="confraCobrarCaixinha('${id}')">✔ Cobrado em ${quando}<small>Cobrar de novo</small></button>`
+      : `<button type="button" class="cfr-b cfr-b-p" onclick="confraCobrarCaixinha('${id}')">💬 Cobrar pelo WhatsApp</button>`;
+    return `<div class="cfr-li"><div class="cfr-info"><b>${esc(x.m.nome)}</b><span class="cfr-mes">${mesesTxt(x)} · ${x.pend.length} ${x.pend.length>1?'meses':'mês'}</span>${tags?`<div class="cfr-tags">${tags}</div>`:''}</div><div class="cfr-val">${esc(_brl(x.devido))}</div><div class="cfr-acao">${btn}</div></div>`;
+  }).join('');
+  box.innerHTML = `<div class="cfr-kpis"><div><b>${L.lista.length}</b><span>ministro${L.lista.length===1?'':'s'}</span></div><div><b>${esc(_brl(tot))}</b><span>em aberto</span></div><div><b>${cobrados}/${L.lista.length}</b><span>já cobrados</span></div></div>
+    <div class="cfr-bar"><button type="button" class="cf-btn cf-prim" onclick="confraAvisarCaixinha()" ${faltam?'':'disabled'}>💬 Cobrar todos que faltam (${faltam})</button><button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinhaImprimir()">🖨️ Imprimir</button></div>
+    <div class="cfr-lista">${linhas || '<p class="cf-vazio">✓ Todos os que confirmaram estão em dia com a caixinha.</p>'}</div>
+    <p class="cfr-nota">Considera apenas quem respondeu <b>sim</b>. Meses contados do início de cada ministro até o mês atual, conforme o Financeiro. ${esc(_brl(L.valor))} por mês.</p>`;
+}
+window.confraRelatorioCaixinha = async function(){
+  try{
+    if(!_confra){ toast('Não há confraternização cadastrada.','warn'); return; }
+    const ex = document.getElementById('modal-confra-rel'); if(ex) ex.remove();
+    const el = document.createElement('div');
+    el.id = 'modal-confra-rel'; el.className = 'modal-bg'; el.style.display = 'flex';
+    el.onclick = e=>{ if(e.target===el) el.remove(); };
+    el.innerHTML = `<div class="modal-box cfr-box"><div class="cfr-top"><div><p class="cfr-t">Caixinha pendente</p><p class="cfr-s">Disseram sim à confraternização e ainda não acertaram</p></div><button type="button" onclick="document.getElementById('modal-confra-rel').remove()" aria-label="Fechar">✕</button></div><div id="cfr-corpo"><p class="cf-vazio">Calculando…</p></div></div>`;
+    document.body.appendChild(el);
+    _relCxLista = await _confraListaCaixinha();
+    _confraRelCxDesenhar();
+  }catch(e){ console.warn('[SOGI] relatório caixinha', e); toast('Não consegui gerar o relatório. Tente de novo.','warn'); }
+};
+window.confraCobrarCaixinha = function(id){
+  const x = _relCxLista && _relCxLista.lista.find(y=>y.m.id===id); if(!x) return;
+  const tel = formatarTelBR(x.m.tel); if(!tel){ toast('Ministro sem telefone válido.','warn'); return; }
+  filaWhatsIniciar([{ nome:x.m.nome, aoEnviar:()=>_confraMarcarEnvio('caixinha_'+id, true), url:`https://wa.me/${tel}?text=${encodeURIComponent(_confraMsgCaixinha(x))}` }], 'sogi_zap_confra');
+};
 async function _confraCaixinhaPendentes(incluirRetirados, todos){
   if(!_confra) return null;
   const ev = _confra;
@@ -2536,9 +2591,9 @@ async function _confraCaixinhaPendentes(incluirRetirados, todos){
   lista.sort((a,b)=>b.pend.length-a.pend.length || a.m.nome.localeCompare(b.m.nome,'pt-BR'));
   return { lista, valor, ate, anoEv };
 }
-window.confraRelatorioCaixinha = async function(){
+window.confraRelatorioCaixinhaImprimir = async function(){
   try{
-    const r = await _confraCaixinhaPendentes();
+    const r = await _confraListaCaixinha();
     if(!r){ toast('Não há confraternização cadastrada.','warn'); return; }
     if(!r.lista.length){ toast('✓ Todos os que confirmaram estão em dia com a caixinha.','ok'); return; }
     const ev = _confra, esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -2566,20 +2621,14 @@ window.confraRelatorioCaixinha = async function(){
 };
 window.confraAvisarCaixinha = async function(){
   try{
-    const r = await _confraCaixinhaPendentes();
+    const r = await _confraListaCaixinha();
     if(!r){ toast('Não há confraternização cadastrada.','warn'); return; }
     if(!r.lista.length){ toast('✓ Todos os que confirmaram estão em dia com a caixinha.','ok'); return; }
-    const comTel = r.lista.filter(x=>formatarTelBR(x.m.tel));
-    const semTel = r.lista.length - comTel.length;
-    if(!comTel.length){ toast('Nenhum deles tem telefone válido.','warn'); return; }
+    const comTel = r.lista.filter(x=>formatarTelBR(x.m.tel) && !_confraEnv['caixinha_'+x.m.id]);
+    const semTel = r.lista.filter(x=>!formatarTelBR(x.m.tel)).length;
+    if(!comTel.length){ toast('Ninguém a cobrar agora (todos já cobrados ou sem telefone).','warn'); return; }
     if(!confirm(`Avisar ${comTel.length} ministro(s) que confirmaram e têm caixinha pendente?${semTel?`\n\n${semTel} sem telefone ficam de fora.`:''}\n\nO WhatsApp abre um por vez. Envie e toque em "✔ Enviei" aqui.`)) return;
-    const ev = _confra, prazo = ev.prazo ? ev.prazo.split('-').reverse().join('/') : '';
-    const msg = x=>{
-      const nome = (x.m.nome||'').split(' ')[0];
-      const meses = x.pend.map(i=>FIN_MESES_NOME[FIN_MESES[i]]).join(', ');
-      return `Olá, ${nome}! 🙏\n\nVocê confirmou presença na *${ev.titulo||'Confraternização'}*, e ficamos felizes com isso. Como combinado, quem confirma precisa estar *em dia com a caixinha*.\n\nPelo nosso controle, constam em aberto: *${meses}* (${_brl(x.devido)}).\n\nPara o seu nome constar na lista final do buffet e da portaria, *faça o acerto${prazo?` até ${prazo}`:''}* ou procure a Coordenação para conversarmos. Estamos à disposição para ajudar no que for preciso.\n\nSe já pagou, por favor nos avise para conferirmos. Contamos com você!\n_Coordenação MESCE — Basílica de Nazaré_`;
-    };
-    filaWhatsIniciar(comTel.map(x=>({ nome:x.m.nome, aoEnviar:()=>_confraMarcarEnvio('caixinha_'+x.m.id, true), url:`https://wa.me/${formatarTelBR(x.m.tel)}?text=${encodeURIComponent(msg(x))}` })), 'sogi_zap_confra');
+    filaWhatsIniciar(comTel.map(x=>({ nome:x.m.nome, aoEnviar:()=>_confraMarcarEnvio('caixinha_'+x.m.id, true), url:`https://wa.me/${formatarTelBR(x.m.tel)}?text=${encodeURIComponent(_confraMsgCaixinha(x))}` })), 'sogi_zap_confra');
   }catch(e){ console.warn('[SOGI] avisar caixinha', e); toast('Não consegui montar a lista. Tente de novo.','warn'); }
 };
 // ===== Saída da lista (caixinha pendente) =====
@@ -2646,6 +2695,29 @@ window.confraProBonoCaixinha = async function(id){
   }catch(e){ toast('Não consegui salvar tudo. Tente de novo.','warn'); }
   desenharConfra(); _confraAtualizarPend();
 };
+// Formação de novos ministros (19/05/2026): entraram em junho, caixinha a partir de julho. Aplicado uma única vez, pelo nome.
+const _NOVOS_JUL_2026 = ['Adriana Freitas','Ana Paula Vieira','Breno Freiras','Eda Silveira','Euwaldo Silveira','Fernanda Padilha','Ivani Pinheiro','João Roberto Filho','Leonardo Padilha','Marcia Holanda','Maria Deolinda Cunha Sobral','Pedro Pereira da Silva Filho','Rafaela Cabral','Regina Barriga','Thalys Oliveira','Vanessa Cavaleiro de Macedo'];
+const _normNome = x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+let _novosAutoFeito = false;
+async function _confraNovosAuto(){
+  if(_novosAutoFeito || !ministros || !ministros.length) return; _novosAutoFeito = true;
+  try{
+    const ref = doc(db,'config','novos_jul2026');
+    const f = await getDoc(ref); if(f.exists() && f.data().aplicado) return;
+    const naoAch = [];
+    let ok = 0;
+    for(const nome of _NOVOS_JUL_2026){
+      const k = _normNome(nome);
+      const m = ministros.find(x=>_normNome(x.nome)===k);
+      if(!m){ naoAch.push(nome); continue; }
+      if(!m.caixinhaDesde){ await updateDoc(doc(db,'ministros',m.id), { caixinhaDesde:'2026-07' }); m.caixinhaDesde = '2026-07'; }
+      ok++;
+    }
+    await setDoc(ref, { aplicado:true, em:Date.now(), marcados:ok, naoEncontrados:naoAch });
+    toast(`✓ ${ok} ministros novos: caixinha a partir de julho.${naoAch.length?' Não achei: '+naoAch.join(', ')+'.':''}`, naoAch.length?'warn':'ok');
+    desenharConfra(); _confraAtualizarPend();
+  }catch(e){ _novosAutoFeito = false; }
+}
 window.confraNovos = function(preId){
   if(!_confra) return;
   const ano = parseInt(String(_confra.data||'').slice(0,4)) || new Date().getFullYear();
@@ -22301,6 +22373,31 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cf-grp-b.cf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 .cf-grp-b .cf-btn{width:100%;min-height:46px}
 .cf-grp-b .cf-wa{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.cfr-box{max-width:760px;width:calc(100% - 24px);max-height:92vh;overflow:auto;padding:0}
+.cfr-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 20px 14px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:#fff;z-index:2}
+.cfr-top button{border:0;background:#f1f3f2;border-radius:50%;width:36px;height:36px;font-size:16px;cursor:pointer}
+.cfr-t{font-size:19px;font-weight:800;margin:0;color:var(--tinta)}.cfr-s{font-size:13px;color:#777;margin:3px 0 0}
+#cfr-corpo{padding:16px 20px 20px}
+.cfr-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.cfr-kpis div{background:#f7faf8;border:1px solid var(--linha);border-radius:12px;padding:12px 10px;text-align:center}
+.cfr-kpis b{display:block;font-size:20px;color:var(--verde-700)}.cfr-kpis span{font-size:12px;color:#777}
+.cfr-bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}.cfr-bar .cf-btn{flex:1 1 200px;width:auto}
+.cfr-lista{border:1px solid var(--linha);border-radius:14px;overflow:hidden}
+.cfr-li{display:grid;grid-template-columns:1fr auto;gap:8px 14px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--linha);background:#fff}
+.cfr-li:last-child{border-bottom:0}.cfr-li:nth-child(even){background:#fafcfb}
+.cfr-info b{display:block;font-size:15.5px;color:var(--tinta)}
+.cfr-mes{display:block;font-size:13px;color:#777;margin-top:2px}
+.cfr-val{font-size:17px;font-weight:800;color:#b3501d;text-align:right}
+.cfr-acao{grid-column:1/-1}
+.cfr-b{width:100%;min-height:46px;border-radius:11px;font-size:14.5px;font-weight:700;cursor:pointer;border:1.5px solid var(--verde-700);background:#fff;color:var(--verde-700)}
+.cfr-b-p{background:var(--verde-700);color:#fff}
+.cfr-b-ok{background:#eef8f2;border-color:#9bd3b5;color:#0b6b43;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px}
+.cfr-b-ok small{font-weight:500;font-size:12px;opacity:.8}
+.cfr-sem{display:block;text-align:center;font-size:13px;color:#999;padding:12px;background:#f3f3f3;border-radius:11px}
+.cfr-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.cfr-tag{font-size:11.5px;font-weight:700;background:#f1ecf7;color:#5b3d80;border-radius:999px;padding:3px 9px}.cfr-tag-v{background:#fdecec;color:#a32d2d}
+.cfr-nota{font-size:12px;color:#888;margin:12px 2px 0;line-height:1.5}
+@media(min-width:640px){.cfr-li{grid-template-columns:1fr auto 230px}.cfr-acao{grid-column:auto}}
 .cf-isento{font-size:13px;color:#555}.cf-isento a{color:#555;margin-left:6px}
 
 .cf-pag{border-color:var(--ouro);color:#8a5a0c}
