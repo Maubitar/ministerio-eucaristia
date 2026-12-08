@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.32.0';
+const APP_VERSAO = '21.33.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1850,9 +1850,9 @@ function desenharConfra(){
     const alerta = (r?.status==='sim' && _ret)
       ? `<div class="cf-alerta cf-alerta-verm"><div class="cf-alerta-t"><b>⛔ Fora da lista do buffet</b>${_enviado||'<span class="cf-alerta-ok">Aviso ainda não enviado</span>'}</div><div class="cf-alerta-b">${_avisar}${_btn('','confraRetirar(\''+m.id+'\',false)','↩ Voltar à lista')}</div></div>`
       : _pendente
-      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente — sairá da lista</b><span>${_pd.meses} · ${_brl(_pd.devido)}</span>${_enviado}</div><div class="cf-alerta-b">${_avisar}${_btn('cf-sb-verm',`confraRetirar('${m.id}',true)`,'⛔ Retirar da lista')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}${_btn('',`confraIsento('${m.id}',true)`,'🎟️ Convidado: sem caixinha')}</div></div>` : '';
+      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente — sairá da lista</b><span>${_pd.meses} · ${_brl(_pd.devido)}</span>${_enviado}</div><div class="cf-alerta-b">${_avisar}${_btn('cf-sb-verm',`confraRetirar('${m.id}',true)`,'⛔ Retirar da lista')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}${_btn('',`confraIsento('${m.id}',true)`,'🎟️ Convidado: sem caixinha')}${_btn('',`confraNovos('${m.id}')`,'📅 Entrou no meio do ano')}</div></div>` : '';
     const _semAlerta = (r?.status==='sim' || _confraEntradas[m.id]) && !_ret && _pd && !_pendente;
-    const cxLivre = _semAlerta ? `<div class="cf-alerta cf-alerta-neutro"><div class="cf-alerta-t"><span>Caixinha em aberto: ${_pd.meses} · ${_brl(_pd.devido)} <i>(não afeta a entrada)</i></span></div><div class="cf-alerta-b">${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}</div></div>` : '';
+    const cxLivre = _semAlerta ? `<div class="cf-alerta cf-alerta-neutro"><div class="cf-alerta-t"><span>Caixinha em aberto: ${_pd.meses} · ${_brl(_pd.devido)} <i>(não afeta a entrada)</i></span></div><div class="cf-alerta-b">${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}${_btn('',`confraNovos('${m.id}')`,'📅 Entrou no meio do ano')}</div></div>` : '';
     const isentoLinha = _isento ? `<div class="cf-isento">🎟️ Convidado — sem cobrança de caixinha <a href="#" onclick="confraIsento('${m.id}',false);return false">desfazer</a></div>` : '';
     return `<div class="cf-row ${env?'cf-env':'cf-falta'}"><div class="cf-nm"><b>${m.nome}</b>${badge}${dchip}${envPill}${acLinha}${isentoLinha}</div><div class="cf-ac">${lembrar}${btnDeb}${ev.valor ? `<button type="button" class="cf-mini" onclick="confraEntrada('${m.id}')" aria-label="Entrada do ministro: cortesia ou paga a própria">🎟️ Entrada</button>` : ''}<button type="button" class="cf-mini cf-edit" onclick="confraManual('${m.id}')" aria-label="Registrar resposta manualmente">✎</button></div>${alerta}${cxLivre}</div>`;
   };
@@ -1918,6 +1918,7 @@ function desenharConfra(){
         <div class="cf-grp-b cf-grid">
           <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinha()">⚠️ Relatório da caixinha</button>
           <button type="button" class="cf-btn cf-sec" onclick="confraAvisarCaixinha()">📲 Avisar quem não acertou</button>
+          <button type="button" class="cf-btn cf-sec" onclick="confraNovos()">📅 Ministros que entraram no meio do ano</button>
         </div></details>
       <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">🤝</span><span class="cf-grp-n">Cortesias e doações<small>Pro bono da Coordenação</small></span></summary>
         <div class="cf-grp-b cf-grid">
@@ -2502,6 +2503,15 @@ window.confraRelacaoAcompanhantes = function(){
 };
 // Quem disse SIM na confraternização mas tem mensalidade da caixinha pendente (regra: confirmou = precisa estar em dia).
 // Lê direto da nuvem, então funciona na tela da Confraternização e na aba Confra do Financeiro.
+// Primeiro mês (0–11) em que o ministro passa a dever caixinha no ano do evento. Quem entrou no meio do ano começa no mês marcado.
+function _confraCxInicio(m, ano){
+  const d = String(m && m.caixinhaDesde || '');
+  if(!/^\d{4}-\d{2}$/.test(d)) return 0;
+  const a = parseInt(d.slice(0,4)), mes = parseInt(d.slice(5,7)) - 1;
+  if(a < ano) return 0;
+  if(a > ano) return 12;
+  return Math.max(0, Math.min(11, mes));
+}
 async function _confraCaixinhaPendentes(incluirRetirados, todos){
   if(!_confra) return null;
   const ev = _confra;
@@ -2517,7 +2527,7 @@ async function _confraCaixinhaPendentes(incluirRetirados, todos){
     if(_confraRetirados[m.id] && !incluirRetirados) return;
     if(!todos && (_confraEntradas[m.id] || _confraIsentos[m.id])) return;   // entrada já definida (cortesia ou paga por ele): não é caso de caixinha   // cortesia ou convidado: não se olha a caixinha
     const pend = [];
-    for(let i=0;i<ate;i++){ const mk = FIN_MESES[i]+anoEv; if(!(pagos[mk] && pagos[mk][m.id] && pagos[mk][m.id].pago)) pend.push(i); }
+    for(let i=_confraCxInicio(m,anoEv);i<ate;i++){ const mk = FIN_MESES[i]+anoEv; if(!(pagos[mk] && pagos[mk][m.id] && pagos[mk][m.id].pago)) pend.push(i); }
     if(!pend.length) return;
     const devido = pend.length*valor, cred = Number(creditos[m.id])||0;
     if(cred >= devido) return;   // saldo de crédito cobre os meses pendentes
@@ -2622,7 +2632,7 @@ window.confraProBonoCaixinha = async function(id){
   if(!confirm(`Dar baixa PRO BONO na caixinha de ${m.nome}?\n\nOs meses pendentes (${pd.meses}) ficam quitados como "🤝 Pro bono" no Financeiro, sem entrar dinheiro no caixa.\n\nA entrada dele na confraternização continua normal (os R$ 70 dos acompanhantes seguem valendo).`)) return;
   const ano = pd.ano, hoje = new Date().toISOString().slice(0,10);
   try{
-    for(let i=0;i<12;i++){
+    for(let i=_confraCxInicio(m,ano);i<12;i++){
       const mk = FIN_MESES[i]+ano;
       const dd = await getDoc(doc(db,'financeiro','pag_'+mk));
       const pg = dd.exists() ? (dd.data().pagos||{}) : {};
@@ -2634,6 +2644,48 @@ window.confraProBonoCaixinha = async function(id){
     delete _confraPend[id];
     toast('🤝 Caixinha quitada como pro bono. Agora está em dia.','ok');
   }catch(e){ toast('Não consegui salvar tudo. Tente de novo.','warn'); }
+  desenharConfra(); _confraAtualizarPend();
+};
+window.confraNovos = function(preId){
+  if(!_confra) return;
+  const ano = parseInt(String(_confra.data||'').slice(0,4)) || new Date().getFullYear();
+  const ex = document.getElementById('modal-confra-novos'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-confra-novos'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const meses = FIN_MESES.map((k,i)=>`<option value="${i+1}"${i===6?' selected':''}>${FIN_MESES_NOME[k]}</option>`).join('');
+  el.innerHTML = `<div class="modal-box" style="max-height:88vh;display:flex;flex-direction:column">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><p style="font-size:17px;font-weight:800;margin:0">📅 Ministros que entraram no meio do ano</p><button onclick="document.getElementById('modal-confra-novos').remove()" style="border:0;background:none;font-size:22px;cursor:pointer" aria-label="Fechar">✕</button></div>
+    <p style="font-size:13px;color:#555;margin:0 0 10px;line-height:1.45">A caixinha deles passa a contar <b>a partir do mês escolhido</b>, e não desde janeiro. Marque os nomes e toque em Aplicar.</p>
+    <label style="font-size:13px;font-weight:700;display:block;margin-bottom:8px">Caixinha começa em
+      <select id="cf-nv-mes" style="display:block;width:100%;margin-top:4px;padding:12px;border:1.5px solid #ccc;border-radius:10px;font-size:16px">${meses}</select></label>
+    <input id="cf-nv-busca" type="text" placeholder="Buscar ministro" oninput="confraNovosFiltrar(this.value)" style="width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:8px">
+    <div id="cf-nv-lista" style="flex:1;overflow:auto;border:1px solid #eee;border-radius:10px;min-height:120px">${ministros.filter(m=>m.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(m=>{
+      const d = m.caixinhaDesde && m.caixinhaDesde.slice(0,4)==String(ano) ? FIN_MESES_NOME[FIN_MESES[parseInt(m.caixinhaDesde.slice(5,7))-1]] : '';
+      return `<label class="cf-nv-it" data-n="${m.nome.toLowerCase().replace(/"/g,'')}" style="display:flex;align-items:center;gap:10px;padding:11px 12px;border-bottom:1px solid #f0f0f0;font-size:15px;cursor:pointer"><input type="checkbox" value="${m.id}" ${m.id===preId?'checked':''} style="width:20px;height:20px"><span style="flex:1">${m.nome.replace(/</g,'&lt;')}</span>${d?`<span style="font-size:12px;background:#e8f4ee;color:#0b6b43;border-radius:999px;padding:3px 9px;font-weight:700">desde ${d}</span>`:''}</label>`; }).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="cf-btn cf-prim" style="flex:2 1 180px" onclick="confraNovosAplicar(false)">✔ Aplicar aos marcados</button><button type="button" class="cf-btn cf-sec" style="flex:1 1 140px" onclick="confraNovosAplicar(true)">Voltar a janeiro</button></div>
+  </div>`;
+  document.body.appendChild(el);
+  if(preId){ setTimeout(()=>el.querySelector('input[type=checkbox]:checked')?.scrollIntoView({block:'center'}),50); }
+};
+window.confraNovosFiltrar = function(v){
+  const q = String(v||'').toLowerCase().trim();
+  document.querySelectorAll('#cf-nv-lista .cf-nv-it').forEach(l=>{ l.style.display = !q || l.dataset.n.includes(q) ? 'flex' : 'none'; });
+};
+window.confraNovosAplicar = async function(limpar){
+  const ano = parseInt(String(_confra.data||'').slice(0,4)) || new Date().getFullYear();
+  const mes = parseInt(document.getElementById('cf-nv-mes')?.value)||7;
+  const ids = [...document.querySelectorAll('#cf-nv-lista input:checked')].map(i=>i.value);
+  if(!ids.length){ toast('Marque pelo menos um ministro.','warn'); return; }
+  const valor = limpar ? '' : `${ano}-${String(mes).padStart(2,'0')}`;
+  try{
+    for(const id of ids){
+      await updateDoc(doc(db,'ministros',id), { caixinhaDesde: valor });
+      const m = ministros.find(x=>x.id===id); if(m) m.caixinhaDesde = valor;
+    }
+    document.getElementById('modal-confra-novos')?.remove();
+    toast(limpar ? `✓ ${ids.length} ministro(s) voltaram a contar desde janeiro.` : `✓ ${ids.length} ministro(s): caixinha a partir de ${FIN_MESES_NOME[FIN_MESES[mes-1]]}.`,'ok');
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); return; }
   desenharConfra(); _confraAtualizarPend();
 };
 window.confraIsento = async function(id, v){
