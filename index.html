@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.26.1';
+const APP_VERSAO = '21.27.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1880,6 +1880,7 @@ function desenharConfra(){
       ${nNomesRep ? `<button type="button" class="cf-btn cf-sec" onclick="confraPedirNomes(true)">🔁 Repetir pedido de nomes (${nNomesRep})</button>` : ''}
       <button type="button" class="cf-btn cf-prim" onclick="confraImprimirLista()" ${t.sim?'':'disabled'}>🖨️ Lista de presença para o buffet</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraCopiarResumo()">📋 Copiar resumo para o buffet</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraRelacaoAcompanhantes()">👥 Relação de acompanhantes (cobrança)</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraDoacao()">🤝 Doação de entrada (pro bono)</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioProBono()">📑 Relatório de cortesias (pro bono)</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraCSV()">📥 Baixar planilha</button>
@@ -2387,6 +2388,50 @@ window.confraRelatorioProBono = async function(){
       <script>window.onload=()=>window.print();<\/script></body></html>`);
     w.document.close();
   }catch(e){ toast('Não consegui abrir o relatório. Tente de novo.','warn'); }
+};
+// Relação de acompanhantes: quem leva quem, quanto cada ministro deve, quem já pagou e quem falta cobrar.
+window.confraRelacaoAcompanhantes = function(){
+  if(!_confra){ toast('Não há confraternização cadastrada.','warn'); return; }
+  const ev = _confra, val = ev.valor||0;
+  const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const lista = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && ((_confraResp[m.id].acompanhantes||0)>0 || _confraEntradas[m.id]==='propria'))
+    .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  if(!lista.length){ toast('Nenhum ministro confirmado com acompanhante.','warn'); return; }
+  let n=0, totAc=0, totDevido=0, totPago=0, totAberto=0; const linhas=[], devedores=[];
+  lista.forEach(m=>{
+    const r=_confraResp[m.id], d=_confraDebito(r,null,m.id), nomes=_confraNomesAcomp(r);
+    const situ = d.devido<=0 ? '<span class="ok">Tudo garantido</span>'
+      : d.aberto<=0 ? (d.informado ? '<span class="aten">Informou o pagamento · conferir</span>' : '<span class="ok">✓ Pago</span>')
+      : `<span class="dev">Falta ${esc(_brl(d.aberto))}</span>${d.pago>0?` <small>(pagou ${esc(_brl(d.pago))})</small>`:''}`;
+    totDevido += d.devido; totPago += Math.min(d.pago,d.devido); totAberto += d.aberto;
+    if(d.aberto>0) devedores.push({m,d});
+    const rows=[];
+    if(d.proprio) rows.push({nome:m.nome+' (própria entrada)', gar:false});
+    for(let i=0;i<d.n;i++){ rows.push({nome: nomes[i]||'', gar: i<d.cAc}); }
+    rows.forEach((x,i)=>{
+      n++; if(!x.nome.includes('própria entrada')) totAc++;
+      linhas.push(`<tr><td class="n">${n}</td><td>${x.nome?esc(x.nome):'<i>(nome não informado)</i>'}</td><td>${esc(m.nome)}</td><td style="text-align:right">${x.gar?'—':esc(_brl(val))}</td><td>${i===0?situ:''}${(x.gar && d.devido>0)?'<small>garantido</small>':''}</td></tr>`);
+    });
+  });
+  const cobrar = devedores.sort((a,b)=>a.m.nome.localeCompare(b.m.nome,'pt-BR')).map(({m,d})=>`<tr><td><b>${esc(m.nome)}</b></td><td>${esc(m.tel?formatarTelBR(m.tel)||m.tel:'sem telefone')}</td><td style="text-align:right"><b>${esc(_brl(d.aberto))}</b></td></tr>`).join('');
+  const w = window.open('', '_blank');
+  if(!w){ toast('Permita pop-ups para abrir a relação.','warn'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Acompanhantes — ${esc(ev.titulo)}</title><style>
+    body{font-family:Arial,sans-serif;color:#222;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#085041}h2{font-size:15px;margin:20px 0 4px;color:#085041}p{margin:2px 0;font-size:13px}
+    table{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}th{background:#085041;color:#fff;text-align:left;padding:7px 8px}
+    td{padding:7px 8px;border-bottom:1px solid #ddd;vertical-align:top}td.n{width:30px;color:#888}tr{page-break-inside:avoid}
+    .ok{color:#0a6e57;font-weight:700}.dev{color:#A32D2D;font-weight:700}.aten{color:#7a5600;font-weight:700}small{color:#777}
+    .res{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.res div{flex:1;min-width:130px;border:1.5px solid #ddd;border-radius:10px;padding:8px 10px}.res b{display:block;font-size:17px}
+    .rod{margin-top:18px;font-size:10px;color:#999}
+  </style></head><body>
+    <h1>Relação de acompanhantes — ${esc(ev.titulo)}</h1>
+    <p>📅 ${esc(_confraDataLonga(ev.data))}${ev.hora?` às ${esc(ev.hora)}`:''} · ${esc(_brl(val))} por pessoa</p>
+    <div class="res"><div>Acompanhantes<b>${totAc}</b></div><div>A receber<b>${esc(_brl(totDevido))}</b></div><div>Já pago<b style="color:#0a6e57">${esc(_brl(totPago))}</b></div><div>Em aberto<b style="color:#A32D2D">${esc(_brl(totAberto))}</b></div></div>
+    <table><thead><tr><th>#</th><th>Acompanhante</th><th>Ministro(a) responsável</th><th style="text-align:right">Valor</th><th>Situação</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+    ${cobrar?`<h2>Quem ainda precisa pagar (${devedores.length})</h2><table><thead><tr><th>Ministro(a)</th><th>Telefone</th><th style="text-align:right">Falta</th></tr></thead><tbody>${cobrar}</tbody></table>`:'<h2>✓ Todos os pagamentos em dia</h2>'}
+    <p class="rod">Ministério Extraordinário da Sagrada Comunhão Eucarística · Basílica Santuário de Nazaré · gerado pelo S.O.G.I. em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p>
+    <script>window.onload=()=>window.print();<\/script></body></html>`);
+  w.document.close();
 };
 window.confraCobrar = function(id){
   const m = ministros.find(x=>x.id===id), r = _confraResp[id]; if(!m || !_confra) return;
@@ -18020,7 +18065,18 @@ function finMesKeyAtual(){
   return FIN_MESES[d.getMonth()]+d.getFullYear();
 }
 const FIN_CONTAS_NOME = { cofre:'🔒 Cofre', banco1:'🏦 Banco 1', banco2:'🏦 Banco 2' };
-function finLocalNome(local){ return FIN_CONTAS_NOME[local] || FIN_CONTAS_NOME.cofre; }
+const FIN_CONTAS_PADRAO = { cofre:'Cofre', banco1:'Banco 1', banco2:'Banco 2' };
+function finNomeConta(c){ const n = _finConfig && _finConfig.nomesContas && _finConfig.nomesContas[c]; return (n && String(n).trim()) || FIN_CONTAS_PADRAO[c] || c; }
+function finIconeConta(c){ return c==='cofre' ? '🔒' : '🏦'; }
+function finLocalNome(local){ const c = FIN_CONTAS_PADRAO[local] ? local : 'cofre'; return finIconeConta(c)+' '+finNomeConta(c); }
+// Aplica os nomes escolhidos nas listas de escolha de conta (saída, entrada, ajuste, configuração).
+function finAplicarNomesContas(){
+  ['cofre','banco1','banco2'].forEach(c=>{
+    document.querySelectorAll('option[value="'+c+'"]').forEach(o=>{
+      if(/Cofre|Banco|🏦|🔒/.test(o.textContent) || o.dataset.conta===c){ o.dataset.conta = c; o.textContent = finIconeConta(c)+' '+finNomeConta(c)+(c==='cofre'?' (dinheiro)':''); }
+    });
+  });
+}
 // Em que conta cai cada mensalidade paga: Pix → Banco 1; dinheiro → Cofre (cofre é só dinheiro).
 // Mês coberto por crédito antigo continua na conta padrão configurada.
 function _finContaMensalidade(reg){
@@ -18055,6 +18111,7 @@ async function carregarFinanceiro(){
     const dob = await getDoc(doc(db,'financeiro','observacoes'));
     _finObservacoes = dob.exists() ? (dob.data().notas||{}) : {};
   }catch(e){ _finObservacoes={}; }
+  finAplicarNomesContas();
 }
 
 async function carregarPagamentosMes(mesKey){
@@ -18155,19 +18212,23 @@ window.renderFinanceiro = async function(usarCache){
     <!-- SALDO POR CONTA -->
     <div style="display:flex;gap:6px;margin-bottom:8px">
       <div style="flex:1;background:#faeeda;border-radius:12px;padding:11px">
-        <p style="font-size:10px;color:#BA7517;font-weight:700;margin:0 0 2px">🔒 Cofre</p>
+        <p style="font-size:10px;color:#BA7517;font-weight:700;margin:0 0 2px">${finLocalNome('cofre')}</p>
         <p style="font-size:15px;font-weight:700;margin:0;color:#BA7517">${fmt(saldoPorConta.cofre)}</p>
       </div>
       <div style="flex:1;background:#e6f1fb;border-radius:12px;padding:11px">
-        <p style="font-size:10px;color:#185FA5;font-weight:700;margin:0 0 2px">🏦 Banco 1</p>
+        <p style="font-size:10px;color:#185FA5;font-weight:700;margin:0 0 2px">${finLocalNome('banco1')}</p>
         <p style="font-size:15px;font-weight:700;margin:0;color:#185FA5">${fmt(saldoPorConta.banco1)}</p>
       </div>
       <div style="flex:1;background:#e6f1fb;border-radius:12px;padding:11px">
-        <p style="font-size:10px;color:#185FA5;font-weight:700;margin:0 0 2px">🏦 Banco 2</p>
+        <p style="font-size:10px;color:#185FA5;font-weight:700;margin:0 0 2px">${finLocalNome('banco2')}</p>
         <p style="font-size:15px;font-weight:700;margin:0;color:#185FA5">${fmt(saldoPorConta.banco2)}</p>
       </div>
     </div>
     <button onclick="abrirAjusteSaldo()" style="width:100%;padding:9px;border:1.5px dashed #999;border-radius:8px;background:transparent;color:#555;font-size:12px;font-weight:600;cursor:pointer;margin-bottom:14px">✏️ Corrigir/lançar saldo direto de uma conta</button>
+    <div style="display:flex;gap:6px;margin:-6px 0 14px">
+      <button onclick="finRelatorioContas()" style="flex:1;padding:10px;border:1.5px solid #185FA5;border-radius:8px;background:#fff;color:#185FA5;font-size:12px;font-weight:700;cursor:pointer">📑 Relatório de entradas e saídas por conta</button>
+      <button onclick="finEditarNomesContas()" style="flex:1;padding:10px;border:1.5px solid #999;border-radius:8px;background:#fff;color:#444;font-size:12px;font-weight:700;cursor:pointer">✏️ Nomes das contas</button>
+    </div>
 
     <!-- SELETOR DE MÊS -->
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
@@ -18907,15 +18968,15 @@ async function finRenderBalancete(){
 
     <div style="display:flex;gap:6px;margin-bottom:14px">
       <div style="flex:1;background:#fdf8f0;border:1.5px solid #faeeda;border-radius:10px;padding:9px;text-align:center">
-        <p style="font-size:9px;color:#BA7517;font-weight:700;margin:0 0 2px">🔒 Cofre ${anoRef}</p>
+        <p style="font-size:9px;color:#BA7517;font-weight:700;margin:0 0 2px">${finLocalNome('cofre')} ${anoRef}</p>
         <p style="font-size:13px;font-weight:700;margin:0;color:#BA7517">${fmt(saldoContaAno.cofre)}</p>
       </div>
       <div style="flex:1;background:#f5f9fb;border:1.5px solid #e6f1fb;border-radius:10px;padding:9px;text-align:center">
-        <p style="font-size:9px;color:#185FA5;font-weight:700;margin:0 0 2px">🏦 Banco 1 ${anoRef}</p>
+        <p style="font-size:9px;color:#185FA5;font-weight:700;margin:0 0 2px">${finLocalNome('banco1')} ${anoRef}</p>
         <p style="font-size:13px;font-weight:700;margin:0;color:#185FA5">${fmt(saldoContaAno.banco1)}</p>
       </div>
       <div style="flex:1;background:#f5f9fb;border:1.5px solid #e6f1fb;border-radius:10px;padding:9px;text-align:center">
-        <p style="font-size:9px;color:#185FA5;font-weight:700;margin:0 0 2px">🏦 Banco 2 ${anoRef}</p>
+        <p style="font-size:9px;color:#185FA5;font-weight:700;margin:0 0 2px">${finLocalNome('banco2')} ${anoRef}</p>
         <p style="font-size:13px;font-weight:700;margin:0;color:#185FA5">${fmt(saldoContaAno.banco2)}</p>
       </div>
     </div>
@@ -18990,7 +19051,7 @@ window.compartilharBalancete = async function(){
     txt += `${l.nome}: entradas ${fmt(l.entradas)} · saídas ${fmt(l.saidas)} · saldo ${fmt(l.saldoMes)}\n`;
   });
   txt += `\n*TOTAL ${b.anoRef}:* entradas ${fmt(b.entradasAno)} · saídas ${fmt(b.saidasAno)} · saldo *${fmt(b.saldoAno)}*\n`;
-  txt += `🔒 Cofre: ${fmt(b.saldoContaAno.cofre)} · 🏦 Banco 1: ${fmt(b.saldoContaAno.banco1)} · 🏦 Banco 2: ${fmt(b.saldoContaAno.banco2)}\n\n`;
+  txt += `${finLocalNome('cofre')}: ${fmt(b.saldoContaAno.cofre)} · ${finLocalNome('banco1')}: ${fmt(b.saldoContaAno.banco1)} · ${finLocalNome('banco2')}: ${fmt(b.saldoContaAno.banco2)}\n\n`;
   txt += `📥 *Origem das entradas:*\nMensalidades: ${fmt(b.mensalidadesArrecadadasAno)}\nCaixinha de ex-ministros: ${fmt(b.exAno)}\nOutras entradas: ${fmt(b.outrasAno)}\n\n`;
   if(b.cf){ txt += `🎉 *${b.cf.titulo}:*\nBuffet estimado: ${fmt(b.cf.buffet)} (${b.cf.pessoas} pessoas)\nJá recebido: ${fmt(b.cf.recebido)} · Falta receber: ${fmt(b.cf.falta)}\nCortesias da coordenação (${b.cf.nCort}): ${fmt(b.cf.custoCortesias)}\nFica a cargo da MESCE: ${fmt(b.cf.liquido)}\n\n`; }
   txt += `📈 *Projeção de mensalidades ${b.anoRef}:*\nArrecadado até hoje: ${fmt(b.mensalidadesArrecadadasAno)} (${b.pctMetaAno.toFixed(0)}% da meta)\nMeta do ano: ${fmt(b.metaAnualMensalidades)}\nFaltam até dezembro: *${fmt(b.faltaAteDezembro)}*`;
@@ -19049,9 +19110,9 @@ window.imprimirBalancete = function(){
     </div>
     <div class="cards">
       <div class="card"><p class="lbl">Saldo do ano</p><p class="val">${fmt(b.saldoAno)}</p></div>
-      <div class="card"><p class="lbl">🔒 Cofre</p><p class="val">${fmt(b.saldoContaAno.cofre)}</p></div>
-      <div class="card"><p class="lbl">🏦 Banco 1</p><p class="val">${fmt(b.saldoContaAno.banco1)}</p></div>
-      <div class="card"><p class="lbl">🏦 Banco 2</p><p class="val">${fmt(b.saldoContaAno.banco2)}</p></div>
+      <div class="card"><p class="lbl">${finLocalNome('cofre')}</p><p class="val">${fmt(b.saldoContaAno.cofre)}</p></div>
+      <div class="card"><p class="lbl">${finLocalNome('banco1')}</p><p class="val">${fmt(b.saldoContaAno.banco1)}</p></div>
+      <div class="card"><p class="lbl">${finLocalNome('banco2')}</p><p class="val">${fmt(b.saldoContaAno.banco2)}</p></div>
     </div>
     <div style="background:#fafdfb;border:1.5px solid #e1f5ee;border-radius:8px;padding:12px 14px;margin-bottom:20px">
       <p style="font-size:12px;font-weight:700;margin:0 0 8px">📈 Projeção de Mensalidades — ${b.anoRef}</p>
@@ -19254,6 +19315,87 @@ window.excluirReceita = async function(id){
 };
 
 // ===== AJUSTE/LANÇAMENTO DIRETO DE SALDO =====
+window.finEditarNomesContas = function(){
+  const ex = document.getElementById('modal-fin-nomes'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-fin-nomes'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const campo = c=>`<label style="display:block;font-size:13px;font-weight:700;margin:10px 0 4px">${finIconeConta(c)} ${c==='cofre'?'Cofre (dinheiro)':(c==='banco1'?'Conta 1 (Pix)':'Conta 2')}<input id="fin-nome-${c}" type="text" maxlength="30" value="${String(finNomeConta(c)).replace(/"/g,'&quot;')}" style="width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #ccc;border-radius:10px;font-size:16px;margin-top:4px"></label>`;
+  el.innerHTML = `<div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><p style="font-size:17px;font-weight:800;margin:0">✏️ Nomes das contas</p><button onclick="document.getElementById('modal-fin-nomes').remove()" style="border:none;background:none;font-size:24px;cursor:pointer">×</button></div>
+    <p style="font-size:13px;color:#666;margin:0 0 4px">Escreva o nome do banco como você quer ver (ex.: Banco do Brasil, Caixa, Nubank). Os valores não mudam, só o nome.</p>
+    ${campo('cofre')}${campo('banco1')}${campo('banco2')}
+    <button type="button" onclick="finSalvarNomesContas()" style="width:100%;margin-top:14px;padding:14px;border:none;border-radius:12px;background:#0A6E58;color:#fff;font-size:16px;font-weight:800;cursor:pointer">Salvar nomes</button>
+    <button type="button" onclick="finRestaurarNomesContas()" style="width:100%;margin-top:8px;padding:10px;border:1.5px solid #ccc;border-radius:12px;background:#fff;color:#555;font-size:13px;cursor:pointer">Voltar aos nomes originais</button>
+  </div>`;
+  document.body.appendChild(el);
+};
+window.finSalvarNomesContas = async function(){
+  const nomes = {};
+  ['cofre','banco1','banco2'].forEach(c=>{ const v=(document.getElementById('fin-nome-'+c)?.value||'').trim().slice(0,30); if(v && v!==FIN_CONTAS_PADRAO[c]) nomes[c]=v; });
+  _finConfig.nomesContas = nomes;
+  document.getElementById('modal-fin-nomes')?.remove();
+  finAplicarNomesContas(); renderFinanceiro(true);
+  try{ await setDoc(doc(db,'financeiro','config'), _finConfig); toast('✓ Nomes das contas atualizados.','ok'); }
+  catch(e){ toast('Não consegui salvar os nomes. Tente de novo.','warn'); }
+};
+window.finRestaurarNomesContas = async function(){
+  _finConfig.nomesContas = {};
+  document.getElementById('modal-fin-nomes')?.remove();
+  finAplicarNomesContas(); renderFinanceiro(true);
+  try{ await setDoc(doc(db,'financeiro','config'), _finConfig); toast('✓ Nomes originais restaurados.','ok'); }
+  catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+};
+// Relatório de todas as entradas e saídas de cada conta (Cofre, Banco 1, Banco 2), com saldo acumulado.
+window.finRelatorioContas = function(){
+  const valor = Number(_finConfig.valorMensalidade)||15;
+  const fmt = v=>'R$ '+(Number(v)||0).toFixed(2).replace('.',',');
+  const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const dBR = iso=>{ const p=String(iso||'').slice(0,10).split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : '—'; };
+  const contas = ['cofre','banco1','banco2'];
+  const mov = { cofre:[], banco1:[], banco2:[] };
+  // mensalidades: uma linha por mês e por conta (Pix → conta 1, dinheiro → cofre)
+  Object.keys(_finPagosTodos).forEach(mk=>{
+    const mm = mk.match(/^([a-z]{3})(\d{4})$/); if(!mm) return;
+    const idx = FIN_MESES.indexOf(mm[1]); if(idx<0) return;
+    const porConta = { cofre:{n:0,ult:''}, banco1:{n:0,ult:''}, banco2:{n:0,ult:''} };
+    Object.values(_finPagosTodos[mk]||{}).forEach(p=>{
+      if(!p || !p.pago) return;
+      const c = _finContaMensalidade(p), d = String(p.data||'').slice(0,10);
+      porConta[c].n++; if(d > porConta[c].ult) porConta[c].ult = d;
+    });
+    contas.forEach(c=>{
+      if(!porConta[c].n) return;
+      const data = porConta[c].ult || `${mm[2]}-${String(idx+1).padStart(2,'0')}-01`;
+      mov[c].push({ data, desc:`Mensalidades ${FIN_MESES_NOME[mm[1]]}/${mm[2]} — ${porConta[c].n} pagamento${porConta[c].n>1?'s':''}`, ent: porConta[c].n*valor, sai:0 });
+    });
+  });
+  _finReceitas.forEach(r=>{ const c = mov[r.local] ? r.local : 'cofre'; mov[c].push({ data:r.data||'', desc:(r.ajuste?'Ajuste de saldo':r.descricao)||'Entrada', ent:Number(r.valor)||0, sai:0 }); });
+  _finDespesas.forEach(d=>{ const c = mov[d.local] ? d.local : 'cofre'; mov[c].push({ data:d.data||'', desc:(d.ajuste?'Ajuste de saldo':d.descricao)||'Saída', ent:0, sai:Number(d.valor)||0 }); });
+  const resumo = [], secoes = [];
+  contas.forEach(c=>{
+    const lista = mov[c].sort((a,b)=>String(a.data).localeCompare(String(b.data)));
+    let saldo=0, tE=0, tS=0;
+    const linhas = lista.map(m=>{ saldo += m.ent-m.sai; tE+=m.ent; tS+=m.sai; return `<tr><td>${dBR(m.data)}</td><td>${esc(m.desc)}</td><td class="r e">${m.ent?esc(fmt(m.ent)):''}</td><td class="r s">${m.sai?esc(fmt(m.sai)):''}</td><td class="r">${esc(fmt(saldo))}</td></tr>`; }).join('');
+    resumo.push(`<tr><td><b>${esc(finLocalNome(c))}</b></td><td class="r e">${esc(fmt(tE))}</td><td class="r s">${esc(fmt(tS))}</td><td class="r"><b>${esc(fmt(tE-tS))}</b></td></tr>`);
+    secoes.push(`<h2>${esc(finLocalNome(c))}</h2><table><thead><tr><th>Data</th><th>Descrição</th><th class="r">Entrada</th><th class="r">Saída</th><th class="r">Saldo</th></tr></thead><tbody>${linhas||'<tr><td colspan="5"><i>Sem lançamentos.</i></td></tr>'}</tbody><tfoot><tr><td colspan="2"><b>Total</b></td><td class="r e"><b>${esc(fmt(tE))}</b></td><td class="r s"><b>${esc(fmt(tS))}</b></td><td class="r"><b>${esc(fmt(tE-tS))}</b></td></tr></tfoot></table>`);
+  });
+  const w = window.open('', '_blank');
+  if(!w){ toast('Permita pop-ups para abrir o relatório.','warn'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Relatório por conta</title><style>
+    body{font-family:Arial,sans-serif;color:#222;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#085041}h2{font-size:16px;margin:24px 0 4px;color:#085041}p{margin:2px 0;font-size:13px}
+    table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}th{background:#085041;color:#fff;text-align:left;padding:6px 8px}
+    td{padding:6px 8px;border-bottom:1px solid #ddd}tr{page-break-inside:avoid}.r{text-align:right}.e{color:#0a6e57}.s{color:#A32D2D}tfoot td{border-top:2px solid #085041;background:#f4faf7}
+    .rod{margin-top:18px;font-size:10px;color:#999}
+  </style></head><body>
+    <h1>Relatório de entradas e saídas por conta</h1>
+    <p>Gerado em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p>
+    <table><thead><tr><th>Conta</th><th class="r">Entradas</th><th class="r">Saídas</th><th class="r">Saldo</th></tr></thead><tbody>${resumo.join('')}</tbody></table>
+    ${secoes.join('')}
+    <p class="rod">Ministério Extraordinário da Sagrada Comunhão Eucarística · Basílica Santuário de Nazaré · gerado pelo S.O.G.I.</p>
+    <script>window.onload=()=>window.print();<\/script></body></html>`);
+  w.document.close();
+};
 window.abrirAjusteSaldo = function(){
   document.getElementById('ajs-conta').value = 'cofre';
   document.getElementById('ajs-valor').value = '';
