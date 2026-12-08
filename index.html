@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.31.1';
+const APP_VERSAO = '21.31.3';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1844,12 +1844,15 @@ function desenharConfra(){
     const _ret = !!_confraRetirados[m.id], _pd = _confraPend[m.id], _saidaEnv = _confraEnv['saida_'+m.id];
     const _pendente = (r?.status==='sim' && !_ret && _pd && !_confraIsentos[m.id] && !_confraEntradas[m.id]);
     const _isento = (r?.status==='sim' && _confraIsentos[m.id]);
-    const saidaChip = (r?.status==='sim' && _ret) ? `<div style="margin-top:6px;background:#fcebeb;border:2px solid #A32D2D;color:#7a1f1f;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700">⛔ Fora da lista do buffet${_saidaEnv?' · ✔ aviso enviado':' · aviso ainda não enviado'}</div>`
-      : _isento ? `<div style="margin-top:6px;color:#555;font-size:12px">🎟️ Convidado — sem cobrança de caixinha <a href="#" onclick="confraIsento('${m.id}',false);return false" style="color:#555">(desfazer)</a></div>`
-      : _pendente ? `<div style="margin-top:6px;background:#fff3cd;border:2px solid #e0a800;color:#6b4e10;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700">⚠️ Caixinha pendente: ${_pd.meses} (${_brl(_pd.devido)}) — sairá da lista${_saidaEnv?' · ✔ aviso enviado':''}</div>` : '';
-    const saidaBtns = (r?.status==='sim' && _ret) ? `${(!_saidaEnv && tel)?`<button type="button" class="cf-mini" style="border-color:#A32D2D;color:#A32D2D" onclick="confraAvisarSaida('${m.id}')">📲 Avisar saída</button>`:''}<button type="button" class="cf-mini" onclick="confraRetirar('${m.id}',false)">↩ Voltar à lista</button>`
-      : _pendente ? `${tel?`<button type="button" class="cf-mini" style="border-color:#A32D2D;color:#A32D2D" onclick="confraAvisarSaida('${m.id}')">📲 Avisar saída</button>`:''}<button type="button" class="cf-mini" style="border-color:#A32D2D;color:#A32D2D" onclick="confraRetirar('${m.id}',true)">⛔ Retirar da lista</button><button type="button" class="cf-mini" onclick="confraIsento('${m.id}',true)">🎟️ Convidado: sem caixinha</button><button type="button" class="cf-mini" style="border-color:#7B4FA3;color:#7B4FA3" onclick="confraProBonoCaixinha('${m.id}')">🤝 Pro bono na caixinha</button>` : '';
-    return `<div class="cf-row ${env?'cf-env':'cf-falta'}"><div class="cf-nm"><b>${m.nome}</b>${badge}${dchip}${envPill}${acLinha}${saidaChip}</div><div class="cf-ac">${saidaBtns}${lembrar}${btnDeb}${ev.valor ? `<button type="button" class="cf-mini" onclick="confraEntrada('${m.id}')" aria-label="Entrada do ministro: cortesia ou paga a própria">🎟️ Entrada</button>` : ''}<button type="button" class="cf-mini cf-edit" onclick="confraManual('${m.id}')" aria-label="Registrar resposta manualmente">✎</button></div></div>`;
+    const _btn = (cls,fn,txt)=>`<button type="button" class="cf-sb ${cls}" onclick="${fn}">${txt}</button>`;
+    const _avisar = tel && !_saidaEnv ? _btn('cf-sb-verm',`confraAvisarSaida('${m.id}')`,'📲 Avisar saída') : '';
+    const _enviado = _saidaEnv ? '<span class="cf-alerta-ok">✔ Aviso enviado</span>' : '';
+    const alerta = (r?.status==='sim' && _ret)
+      ? `<div class="cf-alerta cf-alerta-verm"><div class="cf-alerta-t"><b>⛔ Fora da lista do buffet</b>${_enviado||'<span class="cf-alerta-ok">Aviso ainda não enviado</span>'}</div><div class="cf-alerta-b">${_avisar}${_btn('','confraRetirar(\''+m.id+'\',false)','↩ Voltar à lista')}</div></div>`
+      : _pendente
+      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente — sairá da lista</b><span>${_pd.meses} · ${_brl(_pd.devido)}</span>${_enviado}</div><div class="cf-alerta-b">${_avisar}${_btn('cf-sb-verm',`confraRetirar('${m.id}',true)`,'⛔ Retirar da lista')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}${_btn('',`confraIsento('${m.id}',true)`,'🎟️ Convidado: sem caixinha')}</div></div>` : '';
+    const isentoLinha = _isento ? `<div class="cf-isento">🎟️ Convidado — sem cobrança de caixinha <a href="#" onclick="confraIsento('${m.id}',false);return false">desfazer</a></div>` : '';
+    return `<div class="cf-row ${env?'cf-env':'cf-falta'}"><div class="cf-nm"><b>${m.nome}</b>${badge}${dchip}${envPill}${acLinha}${isentoLinha}</div><div class="cf-ac">${lembrar}${btnDeb}${ev.valor ? `<button type="button" class="cf-mini" onclick="confraEntrada('${m.id}')" aria-label="Entrada do ministro: cortesia ou paga a própria">🎟️ Entrada</button>` : ''}<button type="button" class="cf-mini cf-edit" onclick="confraManual('${m.id}')" aria-label="Registrar resposta manualmente">✎</button></div>${alerta}</div>`;
   };
   const _p7 = new Date(Date.now()+7*86400000); const _p7s = `${_p7.getFullYear()}-${String(_p7.getMonth()+1).padStart(2,'0')}-${String(_p7.getDate()).padStart(2,'0')}`;
   const avisoPrazo = _confraPrazoVencido(ev) ? `<div style="background:#fcebeb;border:2px solid #A32D2D;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a1f1f;font-size:14px;line-height:1.5"><b>⏰ O prazo do link terminou em ${ev.prazo.split('-').reverse().join('/')}.</b> Os ministros não conseguem mais responder.<br>
@@ -1859,12 +1862,7 @@ function desenharConfra(){
   const _pendIds = Object.keys(_confraPend).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id] && !_confraIsentos[id] && !_confraEntradas[id]);
   const _retIds = Object.keys(_confraRetirados).filter(id=>_confraRetirados[id] && _confraResp[id]?.status==='sim');
   const _naoAv = _pendIds.concat(_retIds).filter(id=>!_confraEnv['saida_'+id]).length;
-  const painelSaida = (_pendIds.length || _retIds.length) ? `<div style="background:#fff3cd;border:2px solid #e0a800;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#6b4e10;font-size:14px;line-height:1.5">
-      <b>⚠️ Saída da lista — caixinha pendente</b><br>${_pendIds.length?`<b>${_pendIds.length}</b> ministro(s) confirmaram e estão marcados abaixo para sair da lista. `:''}${_retIds.length?`<b>${_retIds.length}</b> já retirado(s) da lista do buffet. `:''}${_naoAv?`Faltam <b>${_naoAv}</b> aviso(s) a enviar.`:'Todos já foram avisados.'}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-        ${_naoAv?`<button type="button" class="cf-btn cf-prim" onclick="confraAvisarSaidaTodos()" style="flex:1;min-width:150px">📲 Avisar todos (${_naoAv})</button>`:''}
-        ${_pendIds.length?`<button type="button" class="cf-btn cf-sec" onclick="confraRetirarTodos()" style="flex:1;min-width:150px">⛔ Retirar todos da lista (${_pendIds.length})</button>`:''}
-      </div></div>` : '';
+  const painelSaida = (_pendIds.length || _retIds.length) ? `<div class="cf-alerta cf-alerta-amar" style="margin:0 0 12px"><div class="cf-alerta-t"><b>⚠️ Saída da lista — caixinha pendente</b><span>${_pendIds.length?`${_pendIds.length} ministro(s) confirmaram e estão marcados para sair. `:''}${_retIds.length?`${_retIds.length} já retirado(s). `:''}${_naoAv?`Faltam ${_naoAv} aviso(s) a enviar.`:'Todos já foram avisados.'}</span></div><div class="cf-alerta-b">${_naoAv?`<button type="button" class="cf-sb cf-sb-verm" onclick="confraAvisarSaidaTodos()">📲 Avisar todos (${_naoAv})</button>`:''}${_pendIds.length?`<button type="button" class="cf-sb cf-sb-verm" onclick="confraRetirarTodos()">⛔ Retirar todos (${_pendIds.length})</button>`:''}</div></div>` : '';
   cont.innerHTML = avisoDiag + form + painelSaida + `
     <div class="cf-evt"><b>${ev.titulo||'Confraternização'}</b><span>${_confraDataLonga(ev.data)}${ev.hora?` · ${ev.hora}`:''}${ev.local?` · ${ev.local}`:''}</span>${ev.prazo?`<span class="${_confraPrazoVencido(ev)?'cf-venc':''}">Responder até ${ev.prazo.split('-').reverse().join('/')}${_confraPrazoVencido(ev)?' · prazo encerrado':''}</span>`:''}</div>
     <div class="cf-kpis">
@@ -22166,7 +22164,7 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cf-k-total b{color:#fff;font-size:40px}.cf-k-total span{color:rgba(255,255,255,.8)}
 .cf-k-ouro b{color:var(--ouro)}
 .cf-acoes{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
-@media(min-width:700px){.cf-acoes{flex-direction:row}}
+@media(min-width:700px){.cf-acoes{flex-direction:row;flex-wrap:wrap}.cf-acoes>*{flex:1 1 240px;width:auto}.cf-acoes .cf-btn{padding:10px 16px;line-height:1.3}}
 .cf-lista{display:flex;flex-direction:column;gap:8px;margin-top:4px}
 .cf-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid var(--linha);border-radius:14px;padding:10px 14px;min-height:60px}
 .cf-nm{display:flex;flex-direction:column;gap:4px;min-width:0}.cf-nm b{font-size:15px;color:var(--tinta)}
@@ -22183,6 +22181,21 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cf-mini{min-height:40px;padding:0 12px;border:1.5px solid var(--verde-700);border-radius:11px;background:#fff;color:var(--verde-700);font-size:13px;font-weight:700;cursor:pointer}
 .cf-b-deb{background:#fdf0dc;color:#8a5a0c}
 .cf-ac{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cf-row{flex-wrap:wrap}
+.cf-nm{flex:1 1 200px}
+.cf-ac{flex:0 1 auto}
+.cf-alerta{flex:1 1 100%;order:5;border-radius:12px;padding:12px 14px;margin-top:4px;display:flex;flex-direction:column;gap:10px}
+.cf-alerta-amar{background:#fff6dc;border:1.5px solid #e6b422}
+.cf-alerta-verm{background:#fdecec;border:1.5px solid #c24141}
+.cf-alerta-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;font-size:14px;line-height:1.4}
+.cf-alerta-t b{flex:1 1 100%;font-size:15px}
+.cf-alerta-amar .cf-alerta-t{color:#5c4308}.cf-alerta-verm .cf-alerta-t{color:#7a1f1f}
+.cf-alerta-ok{font-weight:700;color:#0b6b43}
+.cf-alerta-b{display:flex;flex-wrap:wrap;gap:8px}
+.cf-sb{flex:1 1 150px;min-height:44px;padding:0 14px;border:1.5px solid var(--verde-700);border-radius:11px;background:#fff;color:var(--verde-700);font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
+.cf-sb-verm{border-color:#b53a3a;color:#b53a3a}.cf-sb-rox{border-color:#7B4FA3;color:#7B4FA3}
+.cf-isento{font-size:13px;color:#555}.cf-isento a{color:#555;margin-left:6px}
+
 .cf-pag{border-color:var(--ouro);color:#8a5a0c}
 .cf-cart{background:#f7faf8;border:1px solid var(--linha);border-radius:14px;padding:6px 14px}
 .cf-cart>div{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--linha);font-size:15px}
