@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.34.0';
+const APP_VERSAO = '21.35.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -2539,9 +2539,10 @@ function _confraRelCxDesenhar(){
     const id = x.m.id, tel = formatarTelBR(x.m.tel), env = _confraEnv['caixinha_'+id];
     const tags = (_confraEntradas[id]==='cortesia'?'<span class="cfr-tag">Cortesia na entrada</span>':_confraEntradas[id]==='propria'?'<span class="cfr-tag">Paga a própria entrada</span>':'') + (_confraRetirados[id]?'<span class="cfr-tag cfr-tag-v">Fora da lista</span>':'');
     const quando = env ? new Date(env).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) : '';
-    const btn = !tel ? '<span class="cfr-sem">Sem telefone</span>'
+    const cobrar = !tel ? '<span class="cfr-sem">Sem telefone</span>'
       : env ? `<button type="button" class="cfr-b cfr-b-ok" onclick="confraCobrarCaixinha('${id}')">✔ Cobrado em ${quando}<small>Cobrar de novo</small></button>`
       : `<button type="button" class="cfr-b cfr-b-p" onclick="confraCobrarCaixinha('${id}')">💬 Cobrar pelo WhatsApp</button>`;
+    const btn = `${cobrar}<button type="button" class="cfr-b cfr-b-pg" onclick="confraBaixaCaixinha('${id}')">✔ Já pagou</button><button type="button" class="cfr-b cfr-b-pb" onclick="confraProBonoCaixinha('${id}')">🤝 Pro bono</button>`;
     return `<div class="cfr-li"><div class="cfr-info"><b>${esc(x.m.nome)}</b><span class="cfr-mes">${mesesTxt(x)} · ${x.pend.length} ${x.pend.length>1?'meses':'mês'}</span>${tags?`<div class="cfr-tags">${tags}</div>`:''}</div><div class="cfr-val">${esc(_brl(x.devido))}</div><div class="cfr-acao">${btn}</div></div>`;
   }).join('');
   box.innerHTML = `<div class="cfr-kpis"><div><b>${L.lista.length}</b><span>ministro${L.lista.length===1?'':'s'}</span></div><div><b>${esc(_brl(tot))}</b><span>em aberto</span></div><div><b>${cobrados}/${L.lista.length}</b><span>já cobrados</span></div></div>
@@ -2562,6 +2563,58 @@ window.confraRelatorioCaixinha = async function(){
     _confraRelCxDesenhar();
   }catch(e){ console.warn('[SOGI] relatório caixinha', e); toast('Não consegui gerar o relatório. Tente de novo.','warn'); }
 };
+const _hojeLocal = ()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+window.confraBaixaCaixinha = function(id){
+  const pd = _confraPend[id], m = ministros.find(x=>x.id===id); if(!m || !pd) return;
+  const ano = pd.ano, ex = document.getElementById('modal-confra-baixa'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-confra-baixa'; el.className = 'modal-bg'; el.style.display = 'flex'; el.style.zIndex = 10001;
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const valor = _relCxLista ? _relCxLista.valor : 15;
+  el.innerHTML = `<div class="modal-box cfr-box" style="max-width:480px"><div class="cfr-top"><div><p class="cfr-t">Registrar pagamento</p><p class="cfr-s">${m.nome.replace(/</g,'&lt;')}</p></div><button type="button" onclick="document.getElementById('modal-confra-baixa').remove()" aria-label="Fechar">✕</button></div>
+    <div style="padding:16px 20px 20px">
+      <p class="cfr-lbl">Meses que ele pagou</p>
+      <div class="cfr-meses">${pd.idx.map(i=>`<label class="cfr-mchk"><input type="checkbox" value="${i}" checked onchange="confraBaixaTotal(${valor})"><span>${FIN_MESES_NOME[FIN_MESES[i]].slice(0,3)}</span></label>`).join('')}</div>
+      <p class="cfr-lbl">Como pagou</p>
+      <div class="cfr-forma"><label><input type="radio" name="cfr-forma" value="dinheiro" checked><span>💵 Dinheiro<small>vai para o Cofre</small></span></label><label><input type="radio" name="cfr-forma" value="pix"><span>📱 Pix<small>vai para o Banco 1</small></span></label></div>
+      <p id="cfr-baixa-tot" class="cfr-tot">${pd.idx.length} ${pd.idx.length>1?'meses':'mês'} · ${_brl(pd.idx.length*valor)}</p>
+      <button type="button" class="cf-btn cf-prim" onclick="confraBaixaAplicar('${id}')">✔ Confirmar pagamento</button>
+    </div></div>`;
+  document.body.appendChild(el);
+};
+window.confraBaixaTotal = function(valor){
+  const n = document.querySelectorAll('#modal-confra-baixa .cfr-meses input:checked').length;
+  const t = document.getElementById('cfr-baixa-tot'); if(t) t.textContent = `${n} ${n===1?'mês':'meses'} · ${_brl(n*valor)}`;
+};
+window.confraBaixaAplicar = async function(id){
+  const pd = _confraPend[id]; if(!pd) return;
+  const idx = [...document.querySelectorAll('#modal-confra-baixa .cfr-meses input:checked')].map(i=>parseInt(i.value));
+  if(!idx.length){ toast('Marque pelo menos um mês.','warn'); return; }
+  const forma = document.querySelector('#modal-confra-baixa input[name=cfr-forma]:checked')?.value || 'dinheiro';
+  const hoje = _hojeLocal();
+  try{
+    for(const i of idx){
+      const mk = FIN_MESES[i]+pd.ano;
+      const dd = await getDoc(doc(db,'financeiro','pag_'+mk));
+      const pg = dd.exists() ? (dd.data().pagos||{}) : {};
+      pg[id] = { pago:true, forma, data:hoje };
+      await setDoc(doc(db,'financeiro','pag_'+mk), { pagos:pg, mesKey:mk, atualizadoEm:serverTimestamp() });
+      if(typeof _finPagosTodos==='object' && _finPagosTodos[mk]) _finPagosTodos[mk][id] = pg[id];
+    }
+    document.getElementById('modal-confra-baixa')?.remove();
+    toast(`✔ Pagamento registrado (${idx.length} ${idx.length>1?'meses':'mês'}).`,'ok');
+  }catch(e){ toast('Não consegui salvar tudo. Tente de novo.','warn'); return; }
+  await _confraRefazerRelCx();
+};
+async function _confraRefazerRelCx(){
+  try{
+    const r = await _confraCaixinhaPendentes(true, true);
+    const novo = {}; if(r) r.lista.forEach(x=>{ novo[x.m.id] = { idx:x.pend, ano:r.anoEv, meses:x.pend.map(i=>FIN_MESES_NOME[FIN_MESES[i]].slice(0,3)).join(', '), devido:x.devido }; });
+    _confraPend = novo;
+    if(document.getElementById('modal-confra-rel')){ _relCxLista = await _confraListaCaixinha(); _confraRelCxDesenhar(); }
+    desenharConfra();
+  }catch(e){}
+}
 window.confraCobrarCaixinha = function(id){
   const x = _relCxLista && _relCxLista.lista.find(y=>y.m.id===id); if(!x) return;
   const tel = formatarTelBR(x.m.tel); if(!tel){ toast('Ministro sem telefone válido.','warn'); return; }
@@ -2690,10 +2743,9 @@ window.confraProBonoCaixinha = async function(id){
       await setDoc(doc(db,'financeiro','pag_'+mk), { pagos:pg, mesKey:mk, atualizadoEm:serverTimestamp() });
       if(typeof _finPagosTodos==='object' && _finPagosTodos[mk]) _finPagosTodos[mk][id] = pg[id];
     }
-    delete _confraPend[id];
     toast('🤝 Caixinha quitada como pro bono. Agora está em dia.','ok');
   }catch(e){ toast('Não consegui salvar tudo. Tente de novo.','warn'); }
-  desenharConfra(); _confraAtualizarPend();
+  await _confraRefazerRelCx();
 };
 // Formação de novos ministros (19/05/2026): entraram em junho, caixinha a partir de julho. Aplicado uma única vez, pelo nome.
 const _NOVOS_JUL_2026 = ['Adriana Freitas','Ana Paula Vieira','Breno Freiras','Eda Silveira','Euwaldo Silveira','Fernanda Padilha','Ivani Pinheiro','João Roberto Filho','Leonardo Padilha','Marcia Holanda','Maria Deolinda Cunha Sobral','Pedro Pereira da Silva Filho','Rafaela Cabral','Regina Barriga','Thalys Oliveira','Vanessa Cavaleiro de Macedo'];
@@ -18386,6 +18438,12 @@ let _finPagosTodos = {}; // { mesKey: {ministroId:{pago,data,forma}} } — TODOS
 let _finDataLancamento = null; // data (YYYY-MM-DD) usada nos próximos toques — pra lançar pagamentos retroativos
 window.finSetDataLancamento = function(v){ _finDataLancamento = v; };
 
+// Mês em que o ministro passa a dever caixinha (ministros novos só contam a partir do mês de entrada).
+function _finMesAplica(m, mesKey){
+  const mes = String(mesKey).slice(0,3), ano = parseInt(String(mesKey).slice(3));
+  const i = FIN_MESES.indexOf(mes); if(i<0 || !ano) return true;
+  return i >= _confraCxInicio(m, ano);
+}
 function finAnoDoMesKey(mk){
   const m = (mk||'').match(/(\d{4})$/);
   return m ? m[1] : String(new Date().getFullYear());
@@ -18486,7 +18544,7 @@ window.renderFinanceiro = async function(usarCache){
   const ativos = ministros.filter(m=>m.ativo!==false);
   const pagosCount = ativos.filter(m=>_finPagosMes[m.id]?.pago).length;
   const arrecadadoMes = pagosCount * valor;
-  const pendentesCount = ativos.length - pagosCount;
+  const pendentesCount = ativos.filter(m=>!_finPagosMes[m.id]?.pago && _finMesAplica(m,_finMesSel)).length;
 
   // Saldo por conta: mensalidades (conta configurável) + receitas avulsas - despesas, cada uma na sua conta
   const localMensalidade = _finConfig.localMensalidade || 'cofre';
@@ -18704,8 +18762,9 @@ function finRenderPagamentos(){
   const valor = Number(_finConfig.valorMensalidade)||15;
   const ativos = ministros.filter(m=>m.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   const pagosCount = ativos.filter(m=>_finPagosMes[m.id]?.pago).length;
-  const pendentesCount = ativos.length - pagosCount;
-  const pct = ativos.length ? (pagosCount/ativos.length*100) : 0;
+  const pendentesCount = ativos.filter(m=>!_finPagosMes[m.id]?.pago && _finMesAplica(m,_finMesSel)).length;
+  const _baseMes = pagosCount + pendentesCount;
+  const pct = _baseMes ? (pagosCount/_baseMes*100) : 0;
   const fmt = v => 'R$ ' + (Number(v)||0).toFixed(2).replace('.',',');
 
   cont.innerHTML = `
@@ -18791,7 +18850,7 @@ window.imprimirRelatorioPagamentos = function(){
   const valor = Number(_finConfig.valorMensalidade)||15;
   const ativos = ministros.filter(m=>m.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   const pagaram = ativos.filter(m=>_finPagosMes[m.id]?.pago);
-  const faltam = ativos.filter(m=>!_finPagosMes[m.id]?.pago);
+  const faltam = ativos.filter(m=>!_finPagosMes[m.id]?.pago && _finMesAplica(m,_finMesSel));
   const fmt = v => 'R$ ' + (Number(v)||0).toFixed(2).replace('.',',');
   const w = window.open('', '_blank');
   if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
@@ -18860,6 +18919,7 @@ window.finRenderPagamentos2 = function(filtro){
 
 // Desenha os 12 "chips" de mês pra um ministro. Toque cicla: pendente → Dinheiro → Pix → pendente.
 function finChipsDoMinistro(ministroId, anoSel){
+  const _mm = ministros.find(x=>x.id===ministroId);
   return FIN_MESES.map(mes=>{
     const mk = mes+anoSel;
     const reg = _finPagosTodos[mk]?.[ministroId];
@@ -18871,8 +18931,10 @@ function finChipsDoMinistro(ministroId, anoSel){
       else if(reg.forma==='credito'){ cor='#BA7517'; txtCor='white'; conteudo='💰'; }
       else { cor='#1D9E75'; txtCor='white'; conteudo='💵'; }
     }
-    return `<button onclick="event.stopPropagation();finToggleMesMinistro('${ministroId}','${mk}')" title="${FIN_MESES_NOME[mes]}/${anoSel}${reg?.forma==='credito'?' — coberto por crédito':''}"
-      style="min-width:32px;height:26px;padding:0 4px;border:none;border-radius:5px;background:${cor};color:${txtCor};font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">${conteudo}</button>`;
+    const antes = !reg?.pago && _mm && !_finMesAplica(_mm, mk);
+    if(antes){ cor='#fafafa'; txtCor='#ccc'; conteudo='–'; }
+    return `<button onclick="event.stopPropagation();finToggleMesMinistro('${ministroId}','${mk}')" title="${FIN_MESES_NOME[mes]}/${anoSel}${antes?' — antes da entrada do ministro (não conta)':''}${reg?.forma==='credito'?' — coberto por crédito':''}"
+      style="min-width:32px;height:26px;padding:0 4px;border:${antes?'1px dashed #ddd':'none'};border-radius:5px;background:${cor};color:${txtCor};font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">${conteudo}</button>`;
   }).join('');
 }
 
@@ -19013,7 +19075,7 @@ window.abrirExtratoMinistro = function(id){
   const linhas = FIN_MESES.map(mes=>{
     const mk = mes+anoSel;
     const reg = _finPagosTodos[mk]?.[id];
-    let status = '<span style="color:#A32D2D">Pendente</span>';
+    let status = _finMesAplica(m, mk) ? '<span style="color:#A32D2D">Pendente</span>' : '<span style="color:#999">Antes da entrada</span>';
     let dataFmt = '—';
     if(reg?.pago){
       totalPago++;
@@ -19039,7 +19101,7 @@ window.abrirExtratoMinistro = function(id){
       <p style="font-size:16px;font-weight:700">📄 Extrato — ${m.nome}</p>
       <button onclick="document.getElementById('modal-extrato-ministro').remove()" style="border:none;background:none;font-size:22px;cursor:pointer;color:#aaa">×</button>
     </div>
-    <p style="font-size:12px;color:#888;margin:0 0 10px">${anoSel} · ${totalPago} de 12 meses pagos · Total: ${fmt(totalPago*valor)}</p>
+    <p style="font-size:12px;color:#888;margin:0 0 10px">${anoSel} · ${totalPago} de ${12-_confraCxInicio(m,Number(anoSel))} meses pagos · Total: ${fmt(totalPago*valor)}</p>
 
     <div style="background:#faeeda;border-radius:9px;padding:10px 12px;margin-bottom:12px">
       <p style="font-size:12px;color:#7a4a06;font-weight:700;margin:0 0 8px">💰 Saldo de troco/crédito: ${fmt(creditoAtual)}</p>
@@ -19078,7 +19140,7 @@ window.imprimirExtratoMinistro = function(id){
   const linhas = FIN_MESES.map(mes=>{
     const mk = mes+anoSel;
     const reg = _finPagosTodos[mk]?.[id];
-    let status = '<span style="color:#A32D2D">Pendente</span>';
+    let status = _finMesAplica(m, mk) ? '<span style="color:#A32D2D">Pendente</span>' : '<span style="color:#999">Antes da entrada</span>';
     let dataFmt = '—';
     if(reg?.pago){
       totalPago++;
@@ -19116,7 +19178,7 @@ window.imprimirExtratoMinistro = function(id){
       </div>
       <img src="${APP_URL}/${LOGO_MESCE}" onerror="this.style.display='none'">
     </div>
-    <p class="resumo">Mensalidade: <strong>${fmt(valor)}</strong> · ${totalPago} de 12 meses pagos em ${anoSel} · Total pago: <strong>${fmt(totalPago*valor)}</strong></p>
+    <p class="resumo">Mensalidade: <strong>${fmt(valor)}</strong> · ${totalPago} de ${12-_confraCxInicio(m,Number(anoSel))} meses pagos em ${anoSel} · Total pago: <strong>${fmt(totalPago*valor)}</strong></p>
     <table>
       <thead><tr><th>Mês</th><th>Situação</th><th style="text-align:right">Data</th></tr></thead>
       <tbody>${linhas}</tbody>
@@ -19138,7 +19200,7 @@ function finDadosExtratoGeral(){
       const reg = _finPagosTodos[mes+anoSel]?.[m.id];
       if(reg?.pago){ pagos++; if(reg.forma==='probono') probono++; else if(reg.forma==='pix') pix++; else if(reg.forma==='credito') credito++; else dinheiro++; }
     });
-    return { id:m.id, nome:m.nome, pagos, dinheiro, pix, credito, probono, pendentes:12-pagos, total:(pagos-probono)*valor };
+    return { id:m.id, nome:m.nome, pagos, dinheiro, pix, credito, probono, dev:12-_confraCxInicio(m,Number(anoSel)), pendentes:12-_confraCxInicio(m,Number(anoSel))-pagos, total:(pagos-probono)*valor };
   });
   const totalGeralPago = linhas.reduce((s,l)=>s+l.total,0);
   const totalGeralMesesPagos = linhas.reduce((s,l)=>s+l.pagos,0);
@@ -19152,7 +19214,7 @@ window.abrirExtratoGeral = function(){
   if(existente) existente.remove();
   const linhasHtml = linhas.map(l=>`<tr>
       <td style="padding:6px 4px;border-bottom:1px solid #f0f0f0;font-size:12.5px">${l.nome}</td>
-      <td style="padding:6px 4px;border-bottom:1px solid #f0f0f0;font-size:12.5px;text-align:center">${l.pagos}/12</td>
+      <td style="padding:6px 4px;border-bottom:1px solid #f0f0f0;font-size:12.5px;text-align:center">${l.pagos}/${l.dev}</td>
       <td style="padding:6px 4px;border-bottom:1px solid #f0f0f0;font-size:12.5px;text-align:center;color:#1D9E75">💵${l.dinheiro}</td>
       <td style="padding:6px 4px;border-bottom:1px solid #f0f0f0;font-size:12.5px;text-align:center;color:#185FA5">📱${l.pix}</td>
       <td style="padding:6px 4px;border-bottom:1px solid #f0f0f0;font-size:12.5px;text-align:center;color:#BA7517">💰${l.credito}</td>
@@ -19193,7 +19255,7 @@ window.imprimirExtratoGeral = function(){
   const linhasHtml = linhas.map((l,i)=>`<tr>
       <td style="text-align:center;color:#888">${i+1}</td>
       <td>${l.nome}</td>
-      <td style="text-align:center">${l.pagos}/12</td>
+      <td style="text-align:center">${l.pagos}/${l.dev}</td>
       <td style="text-align:center">${l.dinheiro}</td>
       <td style="text-align:center">${l.pix}</td>
       <td style="text-align:center">${l.credito}</td>
@@ -22397,7 +22459,22 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cfr-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .cfr-tag{font-size:11.5px;font-weight:700;background:#f1ecf7;color:#5b3d80;border-radius:999px;padding:3px 9px}.cfr-tag-v{background:#fdecec;color:#a32d2d}
 .cfr-nota{font-size:12px;color:#888;margin:12px 2px 0;line-height:1.5}
-@media(min-width:640px){.cfr-li{grid-template-columns:1fr auto 230px}.cfr-acao{grid-column:auto}}
+.cfr-acao{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cfr-acao>:first-child{grid-column:1/-1}
+.cfr-b-pg{border-color:#0b6b43;color:#0b6b43}.cfr-b-pb{border-color:#7B4FA3;color:#7B4FA3}
+.cfr-lbl{font-size:13px;font-weight:700;color:#555;margin:0 0 8px}
+.cfr-meses{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.cfr-mchk{position:relative}.cfr-mchk input{position:absolute;opacity:0}
+.cfr-mchk span{display:inline-flex;align-items:center;justify-content:center;min-width:54px;height:44px;border:1.5px solid #cfd8d3;border-radius:10px;font-weight:700;color:#777;background:#fff;cursor:pointer}
+.cfr-mchk input:checked+span{background:var(--verde-700);border-color:var(--verde-700);color:#fff}
+.cfr-forma{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.cfr-forma label{position:relative}.cfr-forma input{position:absolute;opacity:0}
+.cfr-forma span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:62px;border:1.5px solid #cfd8d3;border-radius:12px;font-weight:700;cursor:pointer;background:#fff}
+.cfr-forma small{font-weight:500;font-size:12px;color:#888}
+.cfr-forma input:checked+span{border-color:var(--verde-700);background:#eef8f2;color:var(--verde-700)}
+.cfr-tot{font-size:16px;font-weight:800;color:var(--tinta);margin:0 0 12px;text-align:center}
+@media(min-width:640px){.cfr-li{grid-template-columns:1fr auto 330px}.cfr-acao{grid-column:auto}}
+
 .cf-isento{font-size:13px;color:#555}.cf-isento a{color:#555;margin-left:6px}
 
 .cf-pag{border-color:var(--ouro);color:#8a5a0c}
