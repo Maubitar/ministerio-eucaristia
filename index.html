@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.35.1';
+const APP_VERSAO = '21.36.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1680,9 +1680,35 @@ async function carregarConfra(){
   return _confra;
 }
 
+// Sincronização automática com o Financeiro: qualquer pagamento lançado (aqui, no Financeiro ou em outro aparelho) atualiza tudo sozinho.
+let _finLiveUnsub = null, _finLiveT = null, _finSig = {}, _finSigPronto = false;
+function _finLiveIniciar(){
+  if(_finLiveUnsub) return;
+  try{
+    _finLiveUnsub = onSnapshot(collection(db,'financeiro'), snap=>{
+      let mudou = false;
+      snap.docs.forEach(d=>{
+        if(!d.id.startsWith('pag_')) return;
+        const mk = d.id.slice(4), pagos = d.data().pagos||{}, sig = JSON.stringify(pagos);
+        if(_finSig[mk] !== sig){ if(_finSigPronto) mudou = true; _finSig[mk] = sig; }
+        _finPagosTodos[mk] = pagos;
+      });
+      const primeira = !_finSigPronto; _finSigPronto = true;
+      if(primeira || !mudou) return;
+      clearTimeout(_finLiveT);
+      _finLiveT = setTimeout(async ()=>{
+        try{
+          if(_confra){ await _confraRefazerRelCx(); }
+          if(document.getElementById('s-financeiro')?.style.display==='block' && typeof renderFinanceiro==='function') renderFinanceiro(true);
+        }catch(e){}
+      }, 700);
+    }, ()=>{ _finLiveUnsub = null; });
+  }catch(e){ _finLiveUnsub = null; }
+}
 window.renderConfra = async function(){
   const cont = document.getElementById('confra-body');
   if(!cont) return;
+  _finLiveIniciar();
   cont.innerHTML = '<p class="cf-vazio">Carregando...</p>';
   await carregarConfra();
   if(_confraUnsub){ try{ _confraUnsub(); }catch(e){} _confraUnsub = null; }
@@ -18529,6 +18555,7 @@ async function carregarPagamentosMes(mesKey){
 }
 
 window.renderFinanceiro = async function(usarCache){
+  if(typeof _finLiveIniciar==='function') _finLiveIniciar();
   // usarCache === true: redesenha na hora com o que já está na tela (sem internet), usado a cada lançamento.
   usarCache = (usarCache === true);
   const cont = document.getElementById('financeiro-body');
