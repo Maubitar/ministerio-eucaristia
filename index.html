@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.36.0';
+const APP_VERSAO = '21.37.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -620,7 +620,7 @@ let _usuarioLogado = null;  // {usuario, papel, nome}
 
 const PAPEIS = {
   coordenador: { nome:'Coordenação', cor:'#085041', secoes:'todas' },
-  financeira:  { nome:'Financeira',  cor:'#185FA5', secoes:['inicio','financeiro'] },
+  financeira:  { nome:'Financeira',  cor:'#185FA5', secoes:['inicio','financeiro','confra'] },
   secretaria:  { nome:'Secretária',  cor:'#BA7517', secoes:['inicio','secretaria'] }
 };
 
@@ -1730,8 +1730,8 @@ window.renderConfra = async function(){
     try{
       _confraEntUnsub = onSnapshot(doc(db,'config','confra_entradas'), d=>{
         const x = d.exists() ? d.data() : null;
-        _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraRetirados = {}; _confraIsentos = {};
-        if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.isentos||{}).forEach(k=>{ if(x.isentos[k]) _confraIsentos[k] = 1; }); Object.keys(x.retirados||{}).forEach(k=>{ if(x.retirados[k]) _confraRetirados[k] = x.retirados[k]; }); Object.keys(x.notas||{}).forEach(k=>{ if(x.notas[k]) _confraNotas[k] = x.notas[k]; }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) _confraDoacoes[k] = x.doacoes[k]; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
+        _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraConvidados = {}; _confraRetirados = {}; _confraIsentos = {};
+        if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.isentos||{}).forEach(k=>{ if(x.isentos[k]) _confraIsentos[k] = 1; }); Object.keys(x.retirados||{}).forEach(k=>{ if(x.retirados[k]) _confraRetirados[k] = x.retirados[k]; }); Object.keys(x.notas||{}).forEach(k=>{ if(x.notas[k]) _confraNotas[k] = x.notas[k]; }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) _confraDoacoes[k] = x.doacoes[k]; }); Object.keys(x.convidados||{}).forEach(k=>{ if(x.convidados[k] && x.convidados[k].nome) _confraConvidados[k] = x.convidados[k]; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
         { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
       }, ()=>{});
     }catch(e){}
@@ -1752,7 +1752,7 @@ window.renderConfra = async function(){
 const _brl = v => Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const CONFRA_PIX = 'financeiromece@gmail.com';
 function _confraLinkPag(ev, ministroId){ return `${APP_URL}/?confra=${ev.id}&m=${ministroId}&pag=1${_confraParamsEntrada(ministroId)}&v=${APP_VERSAO}`; }
-let _confraEntradas = {}, _confraCortAc = {}, _confraNotas = {}, _confraDoacoes = {}, _confraRetirados = {}, _confraIsentos = {}, _confraPend = {}, _confraPendT = null, _confraEntUnsub = null;   // _confraCortAc: id -> nº de acompanhantes com cortesia
+let _confraEntradas = {}, _confraCortAc = {}, _confraNotas = {}, _confraDoacoes = {}, _confraConvidados = {}, _confraRetirados = {}, _confraIsentos = {}, _confraPend = {}, _confraPendT = null, _confraEntUnsub = null;   // _confraCortAc: id -> nº de acompanhantes com cortesia
    // id do ministro -> 'propria' (paga a própria entrada) | 'cortesia' (coordenação paga)
 function _confraDebito(r, ev, id){
   ev = ev || _confra;
@@ -1775,6 +1775,7 @@ function _confraFinanceiro(){
     const q = (d.cortesia?1:0)+d.cAc;
     if(q>0){ nCort += q; const mm=ministros.find(x=>x.id===id); const nm=mm?mm.nome:(r?.nome||id); cortesias.push(nm + (d.cortesia && d.cAc ? ` (ele + ${d.cAc} acompanhante${d.cAc>1?'s':''})` : d.cortesia ? '' : ` (${d.cAc} acompanhante${d.cAc>1?'s':''})`)); } });
   Object.values(_confraDoacoes).forEach(d=>{ nCort++; cortesias.push(d.nome+' (doação)'); });
+  Object.values(_confraConvidados).forEach(d=>{ nCort++; cortesias.push(d.nome+' ('+(d.cat||'convidado').toLowerCase()+')'); });
   const valorPessoa = (_confra && _confra.valor) || 0;
   return { devido, pago, aberto, devedores, cortesias, nCort, custoCortesias: nCort*valorPessoa };
 }
@@ -1799,7 +1800,7 @@ function _confraTotais(){
   Object.values(_confraResp).forEach(r=>{
     if(!ativos.some(m=>m.id===r.ministroId) && !_confraRetirados[r.ministroId]){ if(r.status==='sim'){ sim++; acomp += (r.acompanhantes||0); } else if(r.status==='nao') nao++; }
   });
-  const doa = Object.keys(_confraDoacoes).length;
+  const doa = Object.keys(_confraDoacoes).length + Object.keys(_confraConvidados).length;
   return { convidados: ativos.length, sim, nao, sem: Math.max(0, ativos.length - ativos.filter(m=>_confraResp[m.id]).length), acomp, doa, ret, total: sim+acomp+doa };
 }
 
@@ -1949,8 +1950,9 @@ function desenharConfra(){
           <button type="button" class="cf-btn cf-sec" onclick="confraAvisarCaixinha()">📲 Avisar quem não acertou</button>
           <button type="button" class="cf-btn cf-sec" onclick="confraNovos()">📅 Ministros que entraram no meio do ano</button>
         </div></details>
-      <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">🤝</span><span class="cf-grp-n">Cortesias e doações<small>Pro bono da Coordenação</small></span></summary>
+      <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">🤝</span><span class="cf-grp-n">Convidados, cortesias e doações<small>Padres, músicos, segurança e pro bono</small></span></summary>
         <div class="cf-grp-b cf-grid">
+          <button type="button" class="cf-btn cf-sec" onclick="confraConvidados()">🎤 Convidados da Coordenação</button>
           <button type="button" class="cf-btn cf-sec" onclick="confraDoacao()">🤝 Registrar doação de entrada</button>
           <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioProBono()">📑 Relatório de cortesias</button>
         </div></details>
@@ -1991,7 +1993,7 @@ window.confraSalvar = async function(){
 
 window.confraNovo = async function(){
   if(!confirm('Começar um NOVO evento? As respostas do evento atual continuam guardadas, mas a lista começa do zero.')) return;
-  _confra = null; _confraResp = {}; _confraEnv = {}; _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraRetirados = {}; _confraIsentos = {}; _confraPend = {};
+  _confra = null; _confraResp = {}; _confraEnv = {}; _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraConvidados = {}; _confraRetirados = {}; _confraIsentos = {}; _confraPend = {};
   if(_confraUnsub){ try{ _confraUnsub(); }catch(e){} _confraUnsub = null; }
   if(_confraEnvUnsub){ try{ _confraEnvUnsub(); }catch(e){} _confraEnvUnsub = null; }
   try{ await deleteDoc(doc(db,'config','confra')); }catch(e){}
@@ -2020,7 +2022,7 @@ window.confraConvidarTodos = function(reenviar){
 window.confraResumoTexto = function(){
   const t = _confraTotais(), ev = _confra;
   const vao = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraRetirados[m.id]).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  return `${ev.titulo} — ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}${ev.local?`\nLocal: ${ev.local}`:''}\n\nTOTAL PARA O BUFFET: ${t.total} pessoas\n• Ministros confirmados: ${t.sim}\n• Acompanhantes: ${t.acomp}${t.doa?`\n• Convidados da Coordenação: ${t.doa}`:''}\n• Não vão: ${t.nao}\n• Ainda sem resposta: ${t.sem}\n\nConfirmados:\n` + vao.map(m=>{ const ns=_confraNomesAcomp(_confraResp[m.id]); return `- ${m.nome}${ns.length?` (+${ns.length}: ${ns.map(x=>x||'sem nome').join(', ')})`:''}`; }).join('\n') + (Object.keys(_confraDoacoes).length ? '\n\nConvidados da Coordenação:\n' + Object.values(_confraDoacoes).map(d=>'- '+d.nome).join('\n') : '');
+  return `${ev.titulo} — ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}${ev.local?`\nLocal: ${ev.local}`:''}\n\nTOTAL PARA O BUFFET: ${t.total} pessoas\n• Ministros confirmados: ${t.sim}\n• Acompanhantes: ${t.acomp}${t.doa?`\n• Convidados da Coordenação: ${t.doa}`:''}\n• Não vão: ${t.nao}\n• Ainda sem resposta: ${t.sem}\n\nConfirmados:\n` + vao.map(m=>{ const ns=_confraNomesAcomp(_confraResp[m.id]); return `- ${m.nome}${ns.length?` (+${ns.length}: ${ns.map(x=>x||'sem nome').join(', ')})`:''}`; }).join('\n') + ((Object.keys(_confraDoacoes).length+Object.keys(_confraConvidados).length) ? '\n\nConvidados da Coordenação:\n' + [...Object.values(_confraConvidados).map(d=>'- '+d.nome+(d.cat?' ('+d.cat+')':'')), ...Object.values(_confraDoacoes).map(d=>'- '+d.nome)].join('\n') : '');
 };
 function _confraMsgNomes(ev, m, r){
   const nome = (m.nome||'').split(' ')[0];
@@ -2061,6 +2063,9 @@ window.confraImprimirLista = function(){
   Object.values(_confraDoacoes).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
     n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(d.nome)}</b></td><td>Convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
   });
+  Object.values(_confraConvidados).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
+    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(d.nome)}</b></td><td>${esc(d.cat||'Convidado')} — convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
+  });
   const w = window.open('', '_blank');
   if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lista de presença — ${esc(ev.titulo)}</title><style>
@@ -2091,6 +2096,7 @@ window.confraCSV = function(){
     const dd = _confraDebito(r,null,m.id); linhas.push([m.nome, st, ac, _confraNomesAcomp(r).join(' / '), r && r.status==='sim' && !_confraRetirados[m.id] ? 1+ac : 0, m.tel||'', dd.devido.toFixed(2).replace('.',','), dd.pago.toFixed(2).replace('.',','), dd.aberto.toFixed(2).replace('.',',')]);
   });
   Object.values(_confraDoacoes).forEach(d=>linhas.push([d.nome,'Convidado(a) da Coordenação',0,'',1,'','0,00','0,00','0,00']));
+  Object.values(_confraConvidados).forEach(d=>linhas.push([d.nome,(d.cat||'Convidado')+' — Coordenação',0,'',1,'','0,00','0,00','0,00']));
   const csv = '﻿' + linhas.map(l=>l.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
@@ -2407,6 +2413,49 @@ window.confraDoacao = function(){
   </div>`;
   document.body.appendChild(el);
 };
+window.confraConvidados = function(){
+  if(!_confra) return;
+  const ex = document.getElementById('modal-confra-cvd'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-confra-cvd'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const esc = x=>String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const cats = ['Padre','Músico','Segurança','Outro'];
+  const lista = Object.entries(_confraConvidados).sort((a,b)=>String(a[1].cat).localeCompare(String(b[1].cat),'pt-BR') || String(a[1].nome).localeCompare(String(b[1].nome),'pt-BR'));
+  const val = _confra.valor||0;
+  el.innerHTML = `<div class="modal-box cfr-box" style="max-width:520px"><div class="cfr-top"><div><p class="cfr-t">Convidados da Coordenação</p><p class="cfr-s">Entram na lista do buffet. Sem cobrança: a Coordenação paga ${_brl(val)} por pessoa.</p></div><button type="button" onclick="document.getElementById('modal-confra-cvd').remove()" aria-label="Fechar">✕</button></div>
+    <div style="padding:16px 20px 20px">
+      <p class="cfr-lbl">Quem é</p>
+      <div class="cfr-forma" style="grid-template-columns:repeat(2,1fr)">${cats.map((c,i)=>`<label><input type="radio" name="cvd-cat" value="${c}"${i===0?' checked':''}><span>${({Padre:'⛪',Músico:'🎵',Segurança:'🛡️',Outro:'👤'})[c]} ${c}</span></label>`).join('')}</div>
+      <input id="cvd-nome" type="text" placeholder="Nome completo" style="width:100%;box-sizing:border-box;padding:13px;border:1.5px solid #ccc;border-radius:10px;font-size:16px;margin-bottom:10px">
+      <button type="button" class="cf-btn cf-prim" onclick="confraConvidadoAdd()">➕ Adicionar à lista</button>
+      <p class="cfr-lbl" style="margin-top:18px">Já na lista (${lista.length})</p>
+      ${lista.length ? `<div class="cfr-lista">${lista.map(([k,d])=>`<div class="cfr-li" style="grid-template-columns:1fr auto"><div class="cfr-info"><b>${esc(d.nome)}</b><span class="cfr-mes">${esc(d.cat||'Convidado')}</span></div><button type="button" class="cfr-b cfr-b-pb" style="width:auto;padding:0 14px;min-height:40px;color:#a32d2d;border-color:#e0b4b4" onclick="confraConvidadoDel('${k}')">Remover</button></div>`).join('')}</div>` : '<p class="cf-vazio">Ninguém adicionado ainda.</p>'}
+      ${lista.length ? `<p class="cfr-nota">Custo para a MESCE: <b>${_brl(lista.length*val)}</b> (${lista.length} pessoa${lista.length>1?'s':''}).</p>`:''}
+    </div></div>`;
+  document.body.appendChild(el);
+};
+window.confraConvidadoAdd = async function(){
+  if(!_confra) return;
+  const nome = (document.getElementById('cvd-nome')?.value||'').trim();
+  const cat = document.querySelector('#modal-confra-cvd input[name=cvd-cat]:checked')?.value || 'Outro';
+  if(nome.length<3){ toast('Escreva o nome da pessoa.','warn'); return; }
+  const did = 'v'+Date.now().toString(36);
+  const reg = { nome: nome.slice(0,120), cat, em: Date.now() };
+  _confraConvidados[did] = reg;
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, convidados:{ [did]: reg }, atualizadoEm:Date.now() }, { merge:true }); toast('✓ Convidado adicionado à lista.','ok'); }
+  catch(e){ delete _confraConvidados[did]; toast('Não consegui salvar. Tente de novo.','warn'); }
+  desenharConfra(); confraConvidados();
+  setTimeout(()=>document.getElementById('cvd-nome')?.focus(),50);
+};
+window.confraConvidadoDel = async function(did){
+  if(!_confra || !_confraConvidados[did]) return;
+  if(!confirm('Remover '+_confraConvidados[did].nome+' da lista?')) return;
+  const bak = _confraConvidados[did]; delete _confraConvidados[did];
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, convidados:{ [did]: null }, atualizadoEm:Date.now() }, { merge:true }); }
+  catch(e){ _confraConvidados[did] = bak; toast('Não consegui remover. Tente de novo.','warn'); }
+  desenharConfra(); confraConvidados();
+};
 window.confraDoacaoAdd = async function(){
   if(!_confra) return;
   const nome = (document.getElementById('cf-doa-nome')?.value||'').trim();
@@ -2435,7 +2484,7 @@ window.confraRelatorioProBono = async function(){
     const ev = dv.data(); const val = ev.valor||0;
     const de = await getDoc(doc(db,'config','confra_entradas'));
     const x = (de.exists() && de.data().eventoId===ev.id) ? de.data() : {};
-    const ent = x.entradas||{}, cac = x.cortAc||{}, notas = x.notas||{}, doa = x.doacoes||{};
+    const ent = x.entradas||{}, cac = x.cortAc||{}, notas = x.notas||{}, doa = x.doacoes||{}, cvd = x.convidados||{};
     const esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
     const dt = ts=> ts ? new Date(ts).toLocaleDateString('pt-BR') : '—';
     const nomeDe = id=>{ const m = ministros.find(y=>y.id===id); return m ? m.nome : id; };
@@ -2443,6 +2492,7 @@ window.confraRelatorioProBono = async function(){
     Object.keys(ent).filter(id=>ent[id]==='cortesia').forEach(id=>itens.push({ nome:nomeDe(id), tipo:'Ministro(a) — entrada', qtd:1, em:notas[id]?.em, obs:notas[id]?.obs }));
     Object.keys(cac).filter(id=>cac[id]>0).forEach(id=>itens.push({ nome:'Acompanhante(s) de '+nomeDe(id), tipo:'Acompanhante', qtd:cac[id], em:notas[id]?.em, obs:notas[id]?.obs }));
     Object.keys(doa).filter(k=>doa[k]&&doa[k].nome).forEach(k=>itens.push({ nome:doa[k].nome, tipo:'Doação de entrada', qtd:1, em:doa[k].em, obs:doa[k].obs }));
+    Object.keys(cvd).filter(k=>cvd[k]&&cvd[k].nome).forEach(k=>itens.push({ nome:cvd[k].nome, tipo:'Convidado da Coordenação'+(cvd[k].cat?' ('+cvd[k].cat+')':''), qtd:1, em:cvd[k].em, obs:cvd[k].obs }));
     if(!itens.length){ toast('Ainda não há cortesias nem doações registradas.','warn'); return; }
     itens.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
     const totPessoas = itens.reduce((t,i)=>t+i.qtd,0);
@@ -19352,7 +19402,7 @@ async function _confraResumoFin(){
     const sr = await getDocs(query(collection(db,'confra_respostas'), where('eventoId','==',ev.id)));
     const de = await getDoc(doc(db,'config','confra_entradas'));
     const resp = {}; sr.forEach(d=>{ const r=d.data(); resp[r.ministroId]=r; });
-    const ent = {}, cac = {}, doa = [], ret = {}; if(de.exists()){ const x=de.data(); if(x.eventoId===ev.id){ Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) doa.push(x.doacoes[k]); }); Object.keys(x.retirados||{}).forEach(k=>{ if(x.retirados[k]) ret[k]=1; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) ent[k]=x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) cac[k]=x.cortAc[k]; }); } }
+    const ent = {}, cac = {}, doa = [], ret = {}; if(de.exists()){ const x=de.data(); if(x.eventoId===ev.id){ Object.keys(x.convidados||{}).forEach(k=>{ if(x.convidados[k] && x.convidados[k].nome) doa.push({ nome:x.convidados[k].nome+' ('+String(x.convidados[k].cat||'convidado').toLowerCase()+')' }); }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) doa.push(x.doacoes[k]); }); Object.keys(x.retirados||{}).forEach(k=>{ if(x.retirados[k]) ret[k]=1; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) ent[k]=x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) cac[k]=x.cortAc[k]; }); } }
     const val = ev.valor; let pessoas=0, recebido=0, falta=0, nCort=0; const cort=[];
     const ids = new Set([...Object.keys(resp), ...Object.keys(ent), ...Object.keys(cac)]);
     ids.forEach(id=>{
@@ -21724,7 +21774,7 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
     </div>
     <label style="font-size:11px;color:#888;font-weight:600;display:block;margin-bottom:3px">Perfil de acesso</label>
     <select id="nu-papel" style="width:100%;padding:11px;border:1.5px solid #e0e0e0;border-radius:9px;font-size:14px;margin-bottom:12px;box-sizing:border-box">
-      <option value="financeira">💰 Financeira (vê só o Financeiro)</option>
+      <option value="financeira">💰 Financeira (Financeiro e Confraternização)</option>
       <option value="secretaria">📋 Secretária (vê só a Secretaria)</option>
       <option value="coordenador">⛪ Coordenador (vê tudo)</option>
     </select>
