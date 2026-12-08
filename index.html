@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.31.5';
+const APP_VERSAO = '21.32.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1864,8 +1864,23 @@ function desenharConfra(){
   const _pendIds = Object.keys(_confraPend).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id] && !_confraIsentos[id] && !_confraEntradas[id]);
   const _retIds = Object.keys(_confraRetirados).filter(id=>_confraRetirados[id] && _confraResp[id]?.status==='sim');
   const _naoAv = _pendIds.concat(_retIds).filter(id=>!_confraEnv['saida_'+id]).length;
-  const painelSaida = (_pendIds.length || _retIds.length) ? `<div class="cf-alerta cf-alerta-amar" style="margin:0 0 12px"><div class="cf-alerta-t"><b>⚠️ Saída da lista — caixinha pendente</b><span>${_pendIds.length?`${_pendIds.length} ministro(s) confirmaram e estão marcados para sair. `:''}${_retIds.length?`${_retIds.length} já retirado(s). `:''}${_naoAv?`Faltam ${_naoAv} aviso(s) a enviar.`:'Todos já foram avisados.'}</span></div><div class="cf-alerta-b">${_naoAv?`<button type="button" class="cf-sb cf-sb-verm" onclick="confraAvisarSaidaTodos()">📲 Avisar todos (${_naoAv})</button>`:''}${_pendIds.length?`<button type="button" class="cf-sb cf-sb-verm" onclick="confraRetirarTodos()">⛔ Retirar todos (${_pendIds.length})</button>`:''}</div></div>` : '';
-  cont.innerHTML = avisoDiag + form + painelSaida + `
+  const _it = (n,txt,btn)=>`<div class="cf-at"><div class="cf-at-t"><b>${n}</b><span>${txt}</span></div><div class="cf-at-b">${btn}</div></div>`;
+  const _b = (cls,fn,tx,dis)=>`<button type="button" class="cf-sb ${cls}" onclick="${fn}"${dis?' disabled':''}>${tx}</button>`;
+  const _itens = [];
+  if(nFalta) _itens.push(_it(nFalta, 'sem convite enviado', _b('cf-sb-prim','confraConvidarTodos()','📲 Enviar convites')));
+  if(nLembrar) _itens.push(_it(nLembrar, 'receberam e não responderam', _b('','confraConvidarTodos(true)','🔁 Lembrar')));
+  if(nConferir) _itens.push(_it(nConferir, 'avisaram que pagaram', _b('cf-sb-prim',"confraFiltrar('conferir')",'💰 Conferir PIX')));
+  if(ev.valor && fin.devedores) _itens.push(_it(fin.devedores, `com valor a pagar · ${_brl(fin.aberto)}`, _b('','confraCobrarTodos()','💬 Cobrar')));
+  if(nNomes) _itens.push(_it(nNomes, 'acompanhantes sem nome', _b('cf-sb-prim','confraPedirNomes()','👥 Pedir nomes')));
+  if(nNomesRep) _itens.push(_it(nNomesRep, 'pedidos de nome sem resposta', _b('','confraPedirNomes(true)','🔁 Repetir pedido')));
+  if(_pendIds.length || _retIds.length){
+    const tx = (_pendIds.length?`marcados para sair (caixinha pendente)`:'') + (_retIds.length?`${_pendIds.length?' · ':''}${_retIds.length} já retirado(s)`:'');
+    _itens.push(_it(_pendIds.length || _retIds.length, tx, (_naoAv?_b('cf-sb-verm','confraAvisarSaidaTodos()',`📲 Avisar (${_naoAv})`):'')+(_pendIds.length?_b('cf-sb-verm','confraRetirarTodos()','⛔ Retirar da lista'):'')));
+  }
+  const atencao = _itens.length
+    ? `<section class="cf-atencao"><h3>Precisa da sua atenção <span>${_itens.length}</span></h3>${_itens.join('')}</section>`
+    : `<section class="cf-atencao cf-atencao-ok"><h3>✓ Tudo em dia por aqui</h3></section>`;
+  cont.innerHTML = avisoDiag + form + `
     <div class="cf-evt"><b>${ev.titulo||'Confraternização'}</b><span>${_confraDataLonga(ev.data)}${ev.hora?` · ${ev.hora}`:''}${ev.local?` · ${ev.local}`:''}</span>${ev.prazo?`<span class="${_confraPrazoVencido(ev)?'cf-venc':''}">Responder até ${ev.prazo.split('-').reverse().join('/')}${_confraPrazoVencido(ev)?' · prazo encerrado':''}</span>`:''}</div>
     <div class="cf-kpis">
       <div class="cf-k cf-k-total"><b>${t.total}</b><span>Pessoas para o buffet</span></div>
@@ -1878,34 +1893,43 @@ function desenharConfra(){
       <div class="cf-k"><b>${_brl(fin.pago)}</b><span>Já recebido</span></div>
       ${fin.nCort ? `<div class="cf-k"><b>${_brl(fin.custoCortesias)}</b><span>Cortesias (${fin.nCort}) — custo da MESCE</span></div>` : ''}` : ''}
     </div>
-    <div class="cf-acoes">
-      <button type="button" class="cf-btn cf-prim" onclick="confraConvidarTodos()" ${nFalta?'':'disabled'}>📲 Enviar convite a quem falta (${nFalta})</button>
-      <div class="cf-wa"><span>WhatsApp:</span>
-        <button type="button" class="min-chip${_waModo()==='web'?' on':''}" onclick="confraWaModo('web')">🌐 Navegador</button>
-        <button type="button" class="min-chip${_waModo()==='app'?' on':''}" onclick="confraWaModo('app')">💻 App Windows (mais rápido)</button>
-      </div>
-      <details class="cf-ajuste"><summary>✔ Já enviei para alguns — ajustar marcações</summary>
-        <p><b>Enviou em ordem alfabética?</b> Escolha o último ministro para quem você mandou: todos de A até ele ficam verdes.</p>
-        <select id="cf-ate" class="cf-sel"><option value="">Escolha o último que recebeu…</option>${ativos.map(m=>`<option value="${m.id}">${m.nome.replace(/</g,'&lt;')}</option>`).join('')}</select>
-        <button type="button" class="cf-btn cf-prim" onclick="confraMarcarAte()">Marcar até este ministro</button>
-        <p>Ou toque no que for maior e depois corrija só os que sobrarem: um toque na etiqueta de cada ministro troca verde/vermelho.</p>
-        <button type="button" class="cf-btn cf-sec" onclick="confraMarcarTodos(true)">Marcar todos como JÁ ENVIADOS</button>
-        <button type="button" class="cf-btn cf-sec" onclick="confraMarcarTodos(false)">Marcar todos como FALTA ENVIAR</button>
-      </details>
-      ${nLembrar ? `<button type="button" class="cf-btn cf-sec" onclick="confraConvidarTodos(true)">🔁 Lembrar quem recebeu e não respondeu (${nLembrar})</button>` : ''}
-      ${ev.valor ? `<button type="button" class="cf-btn cf-sec" onclick="confraCobrarTodos()" ${fin.devedores?'':'disabled'}>💬 Cobrar quem deve (${fin.devedores})</button>` : ''}
-      ${nConferir ? `<button type="button" class="cf-btn cf-prim" onclick="confraFiltrar('conferir')">💰 Conferir PIX no extrato — ${nConferir} ministro(s) avisaram que pagaram</button>` : ''}
-      <button type="button" class="cf-btn cf-sec" onclick="confraSorteio()" ${t.sim?'':'disabled'}>🎁 Sorteio de prêmios (raspadinha)</button>
-      ${nNomes ? `<button type="button" class="cf-btn cf-prim" onclick="confraPedirNomes()">👥 Pedir o nome dos acompanhantes (${nNomes})</button>` : ''}
-      ${nNomesRep ? `<button type="button" class="cf-btn cf-sec" onclick="confraPedirNomes(true)">🔁 Repetir pedido de nomes (${nNomesRep})</button>` : ''}
+    ${atencao}
+    <div class="cf-rapido">
       <button type="button" class="cf-btn cf-prim" onclick="confraImprimirLista()" ${t.sim?'':'disabled'}>🖨️ Lista de presença para o buffet</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraCopiarResumo()">📋 Copiar resumo para o buffet</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraRelacaoAcompanhantes()">👥 Relação de acompanhantes (cobrança)</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinha()">⚠️ Confirmaram e não estão em dia (caixinha)</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraAvisarCaixinha()">📲 Avisar quem confirmou e não acertou a caixinha</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraDoacao()">🤝 Doação de entrada (pro bono)</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioProBono()">📑 Relatório de cortesias (pro bono)</button>
-      <button type="button" class="cf-btn cf-sec" onclick="confraCSV()">📥 Baixar planilha</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraSorteio()" ${t.sim?'':'disabled'}>🎁 Sorteio de prêmios</button>
+    </div>
+    <div class="cf-grupos">
+      <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">📤</span><span class="cf-grp-n">Envios pelo WhatsApp<small>Como enviar e corrigir marcações</small></span></summary>
+        <div class="cf-grp-b">
+          <div class="cf-wa"><span>Enviar por:</span>
+            <button type="button" class="min-chip${_waModo()==='web'?' on':''}" onclick="confraWaModo('web')">🌐 Navegador</button>
+            <button type="button" class="min-chip${_waModo()==='app'?' on':''}" onclick="confraWaModo('app')">💻 App Windows (mais rápido)</button>
+          </div>
+          <details class="cf-ajuste"><summary>✔ Já enviei para alguns — ajustar marcações</summary>
+            <p><b>Enviou em ordem alfabética?</b> Escolha o último ministro para quem você mandou: todos de A até ele ficam verdes.</p>
+            <select id="cf-ate" class="cf-sel"><option value="">Escolha o último que recebeu…</option>${ativos.map(m=>`<option value="${m.id}">${m.nome.replace(/</g,'&lt;')}</option>`).join('')}</select>
+            <button type="button" class="cf-btn cf-prim" onclick="confraMarcarAte()">Marcar até este ministro</button>
+            <p>Ou marque todos e corrija só os que sobrarem: um toque na etiqueta de cada ministro troca verde/vermelho.</p>
+            <button type="button" class="cf-btn cf-sec" onclick="confraMarcarTodos(true)">Marcar todos como JÁ ENVIADOS</button>
+            <button type="button" class="cf-btn cf-sec" onclick="confraMarcarTodos(false)">Marcar todos como FALTA ENVIAR</button>
+          </details>
+        </div></details>
+      <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">💰</span><span class="cf-grp-n">Caixinha<small>Quem confirmou e não está em dia</small></span></summary>
+        <div class="cf-grp-b cf-grid">
+          <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioCaixinha()">⚠️ Relatório da caixinha</button>
+          <button type="button" class="cf-btn cf-sec" onclick="confraAvisarCaixinha()">📲 Avisar quem não acertou</button>
+        </div></details>
+      <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">🤝</span><span class="cf-grp-n">Cortesias e doações<small>Pro bono da Coordenação</small></span></summary>
+        <div class="cf-grp-b cf-grid">
+          <button type="button" class="cf-btn cf-sec" onclick="confraDoacao()">🤝 Registrar doação de entrada</button>
+          <button type="button" class="cf-btn cf-sec" onclick="confraRelatorioProBono()">📑 Relatório de cortesias</button>
+        </div></details>
+      <details class="cf-grp" name="cfg"><summary><span class="cf-grp-i">📋</span><span class="cf-grp-n">Relatórios e planilha<small>Resumo, acompanhantes, cobrança</small></span></summary>
+        <div class="cf-grp-b cf-grid">
+          <button type="button" class="cf-btn cf-sec" onclick="confraCopiarResumo()">📋 Copiar resumo para o buffet</button>
+          <button type="button" class="cf-btn cf-sec" onclick="confraRelacaoAcompanhantes()">👥 Relação de acompanhantes</button>
+          <button type="button" class="cf-btn cf-sec" onclick="confraCSV()">📥 Baixar planilha</button>
+        </div></details>
     </div>
     <div class="min-busca" style="margin-top:6px"><span class="min-busca-ic">🔍</span><input type="text" placeholder="Buscar ministro" value="${_confraBusca.replace(/"/g,'&quot;')}" oninput="confraBuscar(this.value)"></div>
     <div class="min-filtros">${chip('todos','Todos',ativos.length)}${chip('sim','Vão',t.sim)}${chip('nao','Não vão',t.nao)}${chip('falta','✖ Falta enviar',nFaltaTot)}${chip('enviado','✔ Enviados sem resposta',nEnvSem)}${chip('sem','Sem resposta',t.sem)}${ev.valor?chip('deve','Devendo',fin.devedores):''}</div>
@@ -22197,6 +22221,34 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cf-alerta-b{display:flex;flex-wrap:wrap;gap:8px}
 .cf-sb{flex:1 1 150px;min-height:44px;padding:0 14px;border:1.5px solid var(--verde-700);border-radius:11px;background:#fff;color:var(--verde-700);font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
 .cf-sb-verm{border-color:#b53a3a;color:#b53a3a}.cf-sb-rox{border-color:#7B4FA3;color:#7B4FA3}
+.cf-atencao{background:#fff;border:1.5px solid #e6b422;border-radius:16px;padding:6px 14px 8px;margin:0 0 14px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.cf-atencao h3{display:flex;align-items:center;gap:8px;font-size:15px;margin:10px 0 4px;color:#5c4308}
+.cf-atencao h3 span{background:#e6b422;color:#fff;border-radius:999px;min-width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;padding:0 6px}
+.cf-atencao-ok{border-color:#9bd3b5;background:#f2fbf6}.cf-atencao-ok h3{color:#0b6b43;margin:12px 0}
+.cf-at{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #f0e6c8}
+.cf-atencao h3+.cf-at{border-top:0}
+.cf-at-t{display:flex;align-items:baseline;gap:8px;flex:1 1 220px;font-size:14px;color:#333;line-height:1.35}
+.cf-at-t b{font-size:20px;color:#5c4308;min-width:28px}
+.cf-at-b{display:flex;gap:8px;flex-wrap:wrap}
+.cf-at-b .cf-sb{flex:0 1 auto;min-width:130px}
+.cf-sb-prim{background:var(--verde-700);color:#fff;border-color:var(--verde-700)}
+.cf-sb:disabled{opacity:.45;cursor:default}
+.cf-rapido{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:0 0 12px}
+.cf-rapido .cf-btn{width:100%}
+.cf-grupos{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}
+.cf-grp{background:#fff;border:1px solid var(--linha);border-radius:14px;overflow:hidden}
+.cf-grp>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:56px;cursor:pointer}
+.cf-grp>summary::-webkit-details-marker{display:none}
+.cf-grp>summary::after{content:'▾';margin-left:auto;color:#888;font-size:16px;transition:transform .15s}
+.cf-grp[open]>summary::after{transform:rotate(180deg)}
+.cf-grp[open]>summary{border-bottom:1px solid var(--linha);background:#f7faf8}
+.cf-grp-i{font-size:22px}
+.cf-grp-n{display:flex;flex-direction:column;font-size:15px;font-weight:700;color:var(--tinta)}
+.cf-grp-n small{font-size:12.5px;font-weight:500;color:#777;margin-top:2px}
+.cf-grp-b{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.cf-grp-b.cf-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.cf-grp-b .cf-btn{width:100%;min-height:46px}
+.cf-grp-b .cf-wa{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .cf-isento{font-size:13px;color:#555}.cf-isento a{color:#555;margin-left:6px}
 
 .cf-pag{border-color:var(--ouro);color:#8a5a0c}
