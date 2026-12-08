@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.35.0';
+const APP_VERSAO = '21.35.1';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1847,14 +1847,15 @@ function desenharConfra(){
     const _pendente = (r?.status==='sim' && !_ret && _pd && !_confraIsentos[m.id] && !_confraEntradas[m.id]);
     const _isento = (r?.status==='sim' && _confraIsentos[m.id]);
     const _btn = (cls,fn,txt)=>`<button type="button" class="cf-sb ${cls}" onclick="${fn}">${txt}</button>`;
+    const _mais = (id,itens)=>`<details class="cf-mais"><summary>Mais opções</summary><div class="cf-mais-l">${itens.filter(i=>i[2]).map(i=>`<button type="button" onclick="${i[1]}">${i[0]}</button>`).join('')}</div></details>`;
     const _avisar = tel && !_saidaEnv ? _btn('cf-sb-verm',`confraAvisarSaida('${m.id}')`,'📲 Avisar saída') : '';
     const _enviado = _saidaEnv ? '<span class="cf-alerta-ok">✔ Aviso enviado</span>' : '';
     const alerta = (r?.status==='sim' && _ret)
       ? `<div class="cf-alerta cf-alerta-verm"><div class="cf-alerta-t"><b>⛔ Fora da lista do buffet</b>${_enviado||'<span class="cf-alerta-ok">Aviso ainda não enviado</span>'}</div><div class="cf-alerta-b">${_avisar}${_btn('','confraRetirar(\''+m.id+'\',false)','↩ Voltar à lista')}</div></div>`
       : _pendente
-      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente — sairá da lista</b><span>${_pd.meses} · ${_brl(_pd.devido)}</span>${_enviado}</div><div class="cf-alerta-b">${_avisar}${_btn('cf-sb-verm',`confraRetirar('${m.id}',true)`,'⛔ Retirar da lista')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}${_btn('',`confraIsento('${m.id}',true)`,'🎟️ Convidado: sem caixinha')}${_btn('',`confraNovos('${m.id}')`,'📅 Entrou no meio do ano')}</div></div>` : '';
+      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente · ${_brl(_pd.devido)}</b><span>${_pd.meses} · sairá da lista se não regularizar</span>${_enviado}</div><div class="cf-alerta-b">${_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou')}${tel?_btn('',`confraCobrarCaixinha('${m.id}')`,'💬 Cobrar'):''}${_mais(m.id,[['📲 Avisar saída',`confraAvisarSaida('${m.id}')`,!!(tel&&!_saidaEnv)],['⛔ Retirar da lista',`confraRetirar('${m.id}',true)`,true],['🤝 Pro bono na caixinha',`confraProBonoCaixinha('${m.id}')`,true],['🎟️ Convidado: sem caixinha',`confraIsento('${m.id}',true)`,true],['📅 Entrou no meio do ano',`confraNovos('${m.id}')`,true]])}</div></div>` : '';
     const _semAlerta = (r?.status==='sim' || _confraEntradas[m.id]) && !_ret && _pd && !_pendente;
-    const cxLivre = _semAlerta ? `<div class="cf-alerta cf-alerta-neutro"><div class="cf-alerta-t"><span>Caixinha em aberto: ${_pd.meses} · ${_brl(_pd.devido)} <i>(não afeta a entrada)</i></span></div><div class="cf-alerta-b">${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono na caixinha')}${_btn('',`confraNovos('${m.id}')`,'📅 Entrou no meio do ano')}</div></div>` : '';
+    const cxLivre = _semAlerta ? `<div class="cf-alerta cf-alerta-neutro"><div class="cf-alerta-t"><span>Caixinha em aberto: ${_pd.meses} · ${_brl(_pd.devido)} <i>(não afeta a entrada)</i></span></div><div class="cf-alerta-b">${_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono')}</div></div>` : '';
     const isentoLinha = _isento ? `<div class="cf-isento">🎟️ Convidado — sem cobrança de caixinha <a href="#" onclick="confraIsento('${m.id}',false);return false">desfazer</a></div>` : '';
     return `<div class="cf-row ${env?'cf-env':'cf-falta'}"><div class="cf-nm"><b>${m.nome}</b>${badge}${dchip}${envPill}${acLinha}${isentoLinha}</div><div class="cf-ac">${lembrar}${btnDeb}${ev.valor ? `<button type="button" class="cf-mini" onclick="confraEntrada('${m.id}')" aria-label="Entrada do ministro: cortesia ou paga a própria">🎟️ Entrada</button>` : ''}<button type="button" class="cf-mini cf-edit" onclick="confraManual('${m.id}')" aria-label="Registrar resposta manualmente">✎</button></div>${alerta}${cxLivre}</div>`;
   };
@@ -2616,7 +2617,8 @@ async function _confraRefazerRelCx(){
   }catch(e){}
 }
 window.confraCobrarCaixinha = function(id){
-  const x = _relCxLista && _relCxLista.lista.find(y=>y.m.id===id); if(!x) return;
+  const _pdx = _confraPend[id], _mx = ministros.find(y=>y.id===id);
+  const x = (_relCxLista && _relCxLista.lista.find(y=>y.m.id===id)) || (_pdx && _mx ? { m:_mx, pend:_pdx.idx, devido:_pdx.devido } : null); if(!x) return;
   const tel = formatarTelBR(x.m.tel); if(!tel){ toast('Ministro sem telefone válido.','warn'); return; }
   filaWhatsIniciar([{ nome:x.m.nome, aoEnviar:()=>_confraMarcarEnvio('caixinha_'+id, true), url:`https://wa.me/${tel}?text=${encodeURIComponent(_confraMsgCaixinha(x))}` }], 'sogi_zap_confra');
 };
@@ -22475,6 +22477,12 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cfr-tot{font-size:16px;font-weight:800;color:var(--tinta);margin:0 0 12px;text-align:center}
 @media(min-width:640px){.cfr-li{grid-template-columns:1fr auto 330px}.cfr-acao{grid-column:auto}}
 
+.cf-mais{flex:1 1 100%}
+.cf-mais>summary{list-style:none;cursor:pointer;text-align:center;font-size:13px;font-weight:700;color:#7a6a3a;padding:8px;border-radius:10px}
+.cf-mais>summary::-webkit-details-marker{display:none}.cf-mais>summary::after{content:' ▾'}
+.cf-mais[open]>summary::after{content:' ▴'}
+.cf-mais-l{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:6px}
+.cf-mais-l button{min-height:42px;border:1.5px solid #d9cfa8;border-radius:10px;background:#fff;font-size:14px;font-weight:600;color:#444;cursor:pointer}
 .cf-isento{font-size:13px;color:#555}.cf-isento a{color:#555;margin-left:6px}
 
 .cf-pag{border-color:var(--ouro);color:#8a5a0c}
