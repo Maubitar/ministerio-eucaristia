@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.39.0';
+const APP_VERSAO = '21.40.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -2306,11 +2306,14 @@ window.confraDebito = function(id){
       <button type="button" class="cf-btn cf-prim" onclick="confraConferirPix('${id}',true)">✔ Conferi no extrato — recebi</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraConferirPix('${id}',false)">✖ Não recebi — voltar a cobrar</button></div>` : ''}
     ${d.aberto>0 ? `<label style="display:block;font-size:13px;font-weight:700;color:#5b6b65;margin:12px 0 4px">Valor recebido agora</label>
-      <input id="cfd-valor" type="number" min="0" step="0.01" value="${d.aberto.toFixed(2)}" style="width:100%;min-height:48px;border:1.5px solid #cde8d8;border-radius:12px;font-size:17px;font-weight:700;padding:0 12px;margin:0 0 8px;box-sizing:border-box">
+      <input id="cfd-valor" type="number" min="0" step="0.01" value="${d.aberto.toFixed(2)}" style="width:100%;min-height:48px;border:1.5px solid #cde8d8;border-radius:12px;font-size:17px;font-weight:700;padding:0 12px;margin:0 0 12px;box-sizing:border-box">
+      <label style="display:block;font-size:13px;font-weight:700;color:#5b6b65;margin:0 0 6px">Como pagou</label>
+      <div class="cfr-forma" style="margin-bottom:10px"><label><input type="radio" name="cfd-forma" value="dinheiro"><span>💵 Dinheiro</span></label><label><input type="radio" name="cfd-forma" value="pix"><span>📱 Pix</span></label></div>
       <button type="button" class="cf-btn cf-prim" onclick="confraRegistrarPagamento('${id}')">✓ Registrar pagamento</button>` : '<p style="text-align:center;font-weight:700;color:#085041;margin:12px 0">✅ Tudo pago</p>'}
     ${d.aberto>0 && tel ? `<button type="button" class="cf-btn cf-sec" onclick="confraCobrar('${id}')">💬 Cobrar por WhatsApp</button>` : ''}
     ${d.aberto>0 ? `<button type="button" class="cf-btn cf-sec" onclick="document.getElementById('modal-confra-deb').remove();confraPromessa('${id}')">📅 Combinar pagamento</button>` : ''}
     ${d.devido>0 ? `<button type="button" class="cf-btn cf-sec" onclick="confraCopiarLinkPag('${id}')">🔗 Copiar link de pagamento</button>` : ''}
+    ${(d.pago>0 || _confraCxPagos(id).length) ? `<button type="button" class="cf-btn cf-sec" onclick="confraFormas('${id}')">🔁 Corrigir: Dinheiro ou Pix</button>` : ''}
     ${d.pago>0 ? `<button type="button" class="cf-btn cf-sec" onclick="confraZerarPagamento('${id}')">Corrigir: zerar pagamentos deste ministro</button>` : ''}
   </div>`;
   document.body.appendChild(el);
@@ -2319,25 +2322,107 @@ window.confraRegistrarPagamento = async function(id){
   const v = Math.round((parseFloat(document.getElementById('cfd-valor')?.value)||0)*100)/100;
   if(v<=0){ toast('Informe o valor recebido.','warn'); return; }
   const r = _confraResp[id]; if(!r || !_confra) return;
+  const forma = document.querySelector('#modal-confra-deb input[name=cfd-forma]:checked')?.value;
+  if(!forma){ toast('Escolha como pagou: Dinheiro ou Pix.','warn'); return; }
   const novo = Math.round(((r.pago||0)+v)*100)/100;
+  const log = (r.pagosLog||[]).concat([{ v, forma, em:Date.now() }]);
   try{
-    await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), { pago:novo, pagoEm:Date.now() }, { merge:true });
-    r.pago = novo; r.pagoEm = Date.now();
+    await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), { pago:novo, pagoEm:Date.now(), pagosLog:log }, { merge:true });
+    r.pago = novo; r.pagoEm = Date.now(); r.pagosLog = log;
     document.getElementById('modal-confra-deb')?.remove(); desenharConfra(); toast('✓ Pagamento registrado.','ok');
   }catch(e){ console.warn('[SOGI] confra pagamento', e); toast('Não foi possível registrar.','err'); }
+};
+
+// ---- Corrigir Dinheiro / Pix de um ministro ----
+function _confraCxPagos(id){
+  const ano = parseInt(String(_confra&&_confra.data||'').slice(0,4)) || new Date().getFullYear();
+  const out = [];
+  FIN_MESES.forEach((mes,i)=>{ const mk = mes+ano, reg = (_finPagosTodos[mk]||{})[id]; if(reg && reg.pago && (reg.forma==='dinheiro'||reg.forma==='pix')) out.push({ i, mk, forma:reg.forma }); });
+  return out;
+}
+window.confraFormas = function(id){
+  const m = ministros.find(x=>x.id===id); if(!m || !_confra) return;
+  const r = _confraResp[id]||{}, log = r.pagosLog||[];
+  const somaLog = log.reduce((t,x)=>t+(x.v||0),0), resto = Math.round(((r.pago||0)-somaLog)*100)/100;
+  const ex = document.getElementById('modal-confra-forma'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-confra-forma'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const nomeF = f=> f==='pix' ? '📱 Pix' : '💵 Dinheiro';
+  const outro = f=> f==='pix' ? 'dinheiro' : 'pix';
+  const card = (tit, val, atual, acaoTroca, acaoDef)=>`<div style="border:1.5px solid #d6e3dd;border-radius:14px;padding:12px 14px;margin:0 0 10px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:15px;color:#222">${tit}</b><b style="font-size:15px;color:#085041">${val}</b></div>
+      ${atual ? `<p style="margin:6px 0 10px;font-size:14px;color:#555">Registrado como <b>${nomeF(atual)}</b></p>
+        <button type="button" class="cf-btn cf-sec" style="margin:0" onclick="${acaoTroca}">Trocar para ${nomeF(outro(atual))}</button>`
+      : `<p style="margin:6px 0 10px;font-size:14px;color:#7a5600">Forma não informada. Marque como foi pago:</p>
+        <div class="cfr-forma" style="margin:0"><button type="button" class="cf-btn cf-sec" style="margin:0" onclick="${acaoDef('dinheiro')}">💵 Dinheiro</button><button type="button" class="cf-btn cf-sec" style="margin:0" onclick="${acaoDef('pix')}">📱 Pix</button></div>`}
+    </div>`;
+  const blocos = [];
+  const cx = _confraCxPagos(id);
+  ['dinheiro','pix'].forEach(f=>{
+    const gr = cx.filter(x=>x.forma===f); if(!gr.length) return;
+    const meses = gr.map(x=>FIN_MESES_NOME[FIN_MESES[x.i]].slice(0,3)).join(', ');
+    blocos.push(card('Caixinha · '+meses, _brl(gr.length*((_finConfig&&Number(_finConfig.valorMensalidade))||15)), f, `confraTrocarFormaCx('${id}','${f}')`, ()=>''));
+  });
+  log.forEach((x,k)=>{ blocos.push(card('Confraternização', _brl(x.v), x.forma, `confraTrocarFormaLog('${id}',${k})`, ()=>'')); });
+  if(resto>0.004) blocos.push(card('Confraternização', _brl(resto), '', '', f=>`confraDefinirFormaResto('${id}','${f}')`));
+  el.innerHTML = `<div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><p style="font-size:17px;font-weight:800;margin:0">🔁 Dinheiro ou Pix</p><button onclick="document.getElementById('modal-confra-forma').remove()" style="border:none;background:none;font-size:26px;cursor:pointer;color:#aaa" aria-label="Fechar">×</button></div>
+    <p style="margin:0 0 12px;font-size:14px;color:#5b6b65">${m.nome.replace(/</g,'&lt;')}</p>
+    ${blocos.length ? blocos.join('') : '<p style="text-align:center;color:#777">Nenhum pagamento registrado.</p>'}
+  </div>`;
+  document.body.appendChild(el);
+};
+window.confraTrocarFormaCx = async function(id, de){
+  const para = de==='pix' ? 'dinheiro' : 'pix';
+  const gr = _confraCxPagos(id).filter(x=>x.forma===de);
+  try{
+    for(const x of gr){
+      const dd = await getDoc(doc(db,'financeiro','pag_'+x.mk));
+      const pg = dd.exists() ? (dd.data().pagos||{}) : {};
+      if(!pg[id] || !pg[id].pago) continue;
+      pg[id] = Object.assign({}, pg[id], { forma:para });
+      await setDoc(doc(db,'financeiro','pag_'+x.mk), { pagos:pg, mesKey:x.mk, atualizadoEm:serverTimestamp() });
+      if(_finPagosTodos[x.mk]) _finPagosTodos[x.mk][id] = pg[id];
+    }
+    toast('✔ Caixinha corrigida para '+(para==='pix'?'Pix':'Dinheiro')+'.','ok');
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+  confraFormas(id); _confraRefazerRelCx();
+};
+async function _confraSalvarLog(id, log){
+  const r = _confraResp[id]; if(!r || !_confra) return;
+  await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), { pagosLog:log }, { merge:true });
+  r.pagosLog = log;
+}
+window.confraTrocarFormaLog = async function(id, k){
+  const r = _confraResp[id]; if(!r) return;
+  const log = (r.pagosLog||[]).map(x=>Object.assign({},x)); if(!log[k]) return;
+  log[k].forma = log[k].forma==='pix' ? 'dinheiro' : 'pix';
+  try{ await _confraSalvarLog(id, log); toast('✔ Corrigido para '+(log[k].forma==='pix'?'Pix':'Dinheiro')+'.','ok'); }
+  catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+  confraFormas(id);
+};
+window.confraDefinirFormaResto = async function(id, forma){
+  const r = _confraResp[id]; if(!r) return;
+  const log = r.pagosLog||[], resto = Math.round(((r.pago||0)-log.reduce((t,x)=>t+(x.v||0),0))*100)/100;
+  if(resto<=0) return;
+  try{ await _confraSalvarLog(id, log.concat([{ v:resto, forma, em:Date.now() }])); toast('✔ Registrado como '+(forma==='pix'?'Pix':'Dinheiro')+'.','ok'); }
+  catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+  confraFormas(id);
 };
 window.confraZerarPagamento = async function(id){
   if(!confirm('Zerar os pagamentos registrados deste ministro?')) return;
   const r = _confraResp[id]; if(!r || !_confra) return;
   try{
-    await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), { pago:0, pagoEm:null, pagoInf:0, pagoInfEm:0, pagoOk:false }, { merge:true });
-    r.pago = 0; r.pagoEm = null; r.pagoInf = 0; r.pagoInfEm = 0; r.pagoOk = false;
+    await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), { pago:0, pagoEm:null, pagoInf:0, pagoInfEm:0, pagoOk:false, pagosLog:[] }, { merge:true });
+    r.pagosLog = []; r.pago = 0; r.pagoEm = null; r.pagoInf = 0; r.pagoInfEm = 0; r.pagoOk = false;
     document.getElementById('modal-confra-deb')?.remove(); desenharConfra();
   }catch(e){ toast('Não foi possível corrigir.','err'); }
 };
 window.confraConferirPix = async function(id, recebi){
   const r = _confraResp[id]; if(!r || !_confra) return;
   const dados = recebi ? { pago: Math.max(r.pago||0, r.pagoInf||0), pagoEm: Date.now(), pagoOk:true } : { pagoInf:0, pagoInfEm:0, pagoOk:false };
+  if(recebi){ const dif = Math.round((dados.pago-(r.pago||0))*100)/100; if(dif>0) dados.pagosLog = (r.pagosLog||[]).concat([{ v:dif, forma:'pix', em:Date.now() }]); }
   try{
     await setDoc(doc(db,'confra_respostas',`${_confra.id}_${id}`), dados, { merge:true });
     Object.assign(r, dados);
@@ -2737,7 +2822,7 @@ window.confraBaixaCaixinha = function(id){
       <p class="cfr-lbl">Meses que ele pagou</p>
       <div class="cfr-meses">${pd.idx.map(i=>`<label class="cfr-mchk"><input type="checkbox" value="${i}" checked onchange="confraBaixaTotal(${valor})"><span>${FIN_MESES_NOME[FIN_MESES[i]].slice(0,3)}</span></label>`).join('')}</div>
       <p class="cfr-lbl">Como pagou</p>
-      <div class="cfr-forma"><label><input type="radio" name="cfr-forma" value="dinheiro" checked><span>💵 Dinheiro<small>vai para o Cofre</small></span></label><label><input type="radio" name="cfr-forma" value="pix"><span>📱 Pix<small>vai para o Banco 1</small></span></label></div>
+      <div class="cfr-forma"><label><input type="radio" name="cfr-forma" value="dinheiro"><span>💵 Dinheiro<small>vai para o Cofre</small></span></label><label><input type="radio" name="cfr-forma" value="pix"><span>📱 Pix<small>vai para o Banco 1</small></span></label></div>
       <p id="cfr-baixa-tot" class="cfr-tot">${pd.idx.length} ${pd.idx.length>1?'meses':'mês'} · ${_brl(pd.idx.length*valor)}</p>
       <button type="button" class="cf-btn cf-prim" onclick="confraBaixaAplicar('${id}')">✔ Confirmar pagamento</button>
     </div></div>`;
@@ -2751,7 +2836,8 @@ window.confraBaixaAplicar = async function(id){
   const pd = _confraPend[id]; if(!pd) return;
   const idx = [...document.querySelectorAll('#modal-confra-baixa .cfr-meses input:checked')].map(i=>parseInt(i.value));
   if(!idx.length){ toast('Marque pelo menos um mês.','warn'); return; }
-  const forma = document.querySelector('#modal-confra-baixa input[name=cfr-forma]:checked')?.value || 'dinheiro';
+  const forma = document.querySelector('#modal-confra-baixa input[name=cfr-forma]:checked')?.value;
+  if(!forma){ toast('Escolha como pagou: Dinheiro ou Pix.','warn'); return; }
   const hoje = _hojeLocal();
   try{
     for(const i of idx){
