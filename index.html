@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.40.0';
+const APP_VERSAO = '21.41.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1613,6 +1613,16 @@ window.confraWaModo = function(m){
   desenharConfra();
 };
 // Nomes dos acompanhantes: guardados como texto único "Nome A||Nome B" (compatível com o plano B de conexão).
+function _confraNomeProprio(nome){
+  const part = new Set(['de','da','do','das','dos','e','di','du','del']);
+  const rom = new Set(['ii','iii','iv','v','vi']);
+  return String(nome==null?'':nome).replace(/\s+/g,' ').trim().toLowerCase().split(' ').map((w,i)=>{
+    if(!w) return w;
+    if(i>0 && part.has(w)) return w;
+    if(rom.has(w)) return w.toUpperCase();
+    return w.replace(/(^|[-'’(])(\p{L})/gu,(m0,a0,b0)=>a0+b0.toUpperCase());
+  }).join(' ');
+}
 function _confraNomesAcomp(r){
   const n = (r && r.status==='sim') ? (r.acompanhantes||0) : 0;
   const lista = (r && r.acompNomes) ? String(r.acompNomes).split('||').map(x=>x.trim()) : [];
@@ -2044,9 +2054,16 @@ window.confraConvidarTodos = function(reenviar){
 };
 
 window.confraResumoTexto = function(){
-  const t = _confraTotais(), ev = _confra;
-  const vao = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraRetirados[m.id]).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  return `${ev.titulo} — ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}${ev.local?`\nLocal: ${ev.local}`:''}\n\nTOTAL PARA O BUFFET: ${t.total} pessoas\n• Ministros confirmados: ${t.sim}\n• Acompanhantes: ${t.acomp}${t.doa?`\n• Convidados da Coordenação: ${t.doa}`:''}\n• Não vão: ${t.nao}\n• Ainda sem resposta: ${t.sem}\n\nConfirmados:\n` + vao.map(m=>{ const ns=_confraNomesAcomp(_confraResp[m.id]); return `- ${m.nome}${ns.length?` (+${ns.length}: ${ns.map(x=>x||'sem nome').join(', ')})`:''}`; }).join('\n') + ((Object.keys(_confraDoacoes).length+Object.keys(_confraConvidados).length) ? '\n\nConvidados da Coordenação:\n' + [...Object.values(_confraConvidados).map(d=>'- '+d.nome+(d.cat?' ('+d.cat+')':'')), ...Object.values(_confraDoacoes).map(d=>'- '+d.nome)].join('\n') : '');
+  const t = _confraTotais(), ev = _confra, NP = _confraNomeProprio;
+  const vao = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraRetirados[m.id]).sort((a,b)=>NP(a.nome).localeCompare(NP(b.nome),'pt-BR'));
+  const dl = _confraDataLonga(ev.data), dataTxt = dl ? dl.charAt(0).toUpperCase()+dl.slice(1) : '';
+  const L = '━━━━━━━━━━━━━━━━━━';
+  const cab = `🎄✨ *MESCE — BASÍLICA DE NAZARÉ* ✨🎄\n_Ministério Extraordinário da Sagrada Comunhão Eucarística_\n${L}\n🎅 *${ev.titulo||'Confraternização'}*\n${dataTxt?`📅 ${dataTxt}${ev.hora?` às ${ev.hora}`:''}\n`:''}${ev.local?`📍 ${ev.local}\n`:''}${L}\n\n`;
+  const resumo = `🍽️ *TOTAL PARA O BUFFET: ${t.total} pessoas*\n▪️ Ministros confirmados: ${t.sim}\n▪️ Acompanhantes: ${t.acomp}${t.doa?`\n▪️ Convidados da Coordenação: ${t.doa}`:''}\n\n`;
+  const lista = vao.map((m,i)=>{ const ns=_confraNomesAcomp(_confraResp[m.id]); return `${i+1}. ${NP(m.nome)}${ns.length?` _(+${ns.length}: ${ns.map(x=>x?NP(x):'sem nome').join(', ')})_`:''}`; }).join('\n');
+  const conv = [...Object.values(_confraConvidados).map(d=>({n:d.nome,c:d.cat})), ...Object.values(_confraDoacoes).map(d=>({n:d.nome,c:''}))].sort((a,b)=>NP(a.n).localeCompare(NP(b.n),'pt-BR'));
+  const blocoConv = conv.length ? `\n\n🕊️ *Convidados da Coordenação*\n` + conv.map(d=>`▪️ ${NP(d.n)}${d.c && !NP(d.n).toLowerCase().startsWith(String(d.c).toLowerCase())?` — ${d.c}`:''}`).join('\n') : '';
+  return cab + resumo + `✅ *Ministros confirmados*\n` + lista + blocoConv + `\n\n${L}\n🎁 _Coordenação MESCE · Feliz Natal!_`;
 };
 function _confraMsgNomes(ev, m, r){
   const nome = (m.nome||'').split(' ')[0];
@@ -2078,17 +2095,17 @@ window.confraImprimirLista = function(){
   const esc = x=>String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
   let n = 0, semNome = 0; const linhas = [];
   vao.forEach(m=>{
-    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(m.nome)}</b></td><td>Ministro(a)</td><td class="ck">☐</td></tr>`);
+    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(_confraNomeProprio(m.nome))}</b></td><td>Ministro(a)</td><td class="ck">☐</td></tr>`);
     _confraNomesAcomp(_confraResp[m.id]).forEach(nm=>{
       n++; if(!nm) semNome++;
-      linhas.push(`<tr><td class="n">${n}</td><td>${nm?esc(nm):'<i>(nome não informado)</i>'}</td><td>Acompanhante de ${esc(m.nome)}</td><td class="ck">☐</td></tr>`);
+      linhas.push(`<tr><td class="n">${n}</td><td>${nm?esc(_confraNomeProprio(nm)):'<i>(nome não informado)</i>'}</td><td>Acompanhante de ${esc(_confraNomeProprio(m.nome))}</td><td class="ck">☐</td></tr>`);
     });
   });
   Object.values(_confraDoacoes).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
-    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(d.nome)}</b></td><td>Convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
+    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(_confraNomeProprio(d.nome))}</b></td><td>Convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
   });
   Object.values(_confraConvidados).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
-    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(d.nome)}</b></td><td>${esc(d.cat||'Convidado')} — convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
+    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(_confraNomeProprio(d.nome))}</b></td><td>${esc(d.cat||'Convidado')} — convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
   });
   const w = window.open('', '_blank');
   if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
