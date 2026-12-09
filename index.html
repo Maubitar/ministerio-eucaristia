@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.38.1';
+const APP_VERSAO = '21.38.2';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -2640,7 +2640,7 @@ function _confraRelCxDesenhar(){
     return `<div class="cfr-li"><div class="cfr-info"><b>${esc(x.m.nome)}</b><span class="cfr-mes">${mesesTxt(x)} · ${x.pend.length} ${x.pend.length>1?'meses':'mês'}</span>${tags?`<div class="cfr-tags">${tags}</div>`:''}</div><div class="cfr-val">${esc(_brl(x.devido))}</div><div class="cfr-acao">${btn}</div></div>`;
   }).join('');
   box.innerHTML = `<div class="cfr-kpis"><div><b>${L.lista.length}</b><span>ministro${L.lista.length===1?'':'s'}</span></div><div><b>${esc(_brl(tot))}</b><span>em aberto</span></div><div><b>${cobrados}/${L.lista.length}</b><span>já cobrados</span></div></div>
-    <div class="cfr-bar"><button type="button" class="cf-btn cf-prim" onclick="confraEnviarFinanceira()" ${L.lista.length?'':'disabled'}>📤 Enviar lista à Fabiola (WhatsApp)</button></div>
+    <div class="cfr-bar"><button type="button" class="cf-btn cf-prim" onclick="confraEnviarFinanceira()" ${L.lista.length?'':'disabled'}>📤 Enviar lista pelo WhatsApp</button></div>
     <div class="cfr-bar2"><button type="button" class="cfr-link" onclick="confraAvisarCaixinha()" ${faltam?'':'disabled'}>💬 Cobrar todos (${faltam})</button><button type="button" class="cfr-link" onclick="confraRelatorioCaixinhaImprimir()">🖨️ Imprimir</button></div>
     <div class="cfr-lista">${linhas || '<p class="cf-vazio">✓ Todos os que confirmaram estão em dia com a caixinha.</p>'}</div>
     <p class="cfr-nota">Considera apenas quem respondeu <b>sim</b>. Meses contados do início de cada ministro até o mês atual, conforme o Financeiro. ${esc(_brl(L.valor))} por mês.</p>`;
@@ -2727,28 +2727,25 @@ function _confraTextoFinanceira(L){
 window.confraEnviarFinanceira = async function(){
   if(!_confra) return;
   const L = await _confraListaCaixinha(); if(!L || !L.lista.length){ toast('Ninguém pendente para enviar.','warn'); return; }
-  const tel = formatarTelBR(_confra.financeiraTel);
-  if(!tel){ confraFinanceiraTel(); return; }
-  filaWhatsIniciar(_confraTextoFinanceira(L).map((t,i,a)=>({ nome:'Fabiola'+(a.length>1?` (parte ${i+1}/${a.length})`:''), aoEnviar:()=>{}, url:`https://wa.me/${tel}?text=${encodeURIComponent(t)}` })), 'sogi_zap_confra');
+  confraFinanceiraTel();
 };
 window.confraFinanceiraTel = function(){
   const ex = document.getElementById('modal-confra-ftel'); if(ex) ex.remove();
   const el = document.createElement('div');
   el.id = 'modal-confra-ftel'; el.className = 'modal-bg'; el.style.display = 'flex'; el.style.zIndex = 10002;
   el.onclick = e=>{ if(e.target===el) el.remove(); };
-  el.innerHTML = `<div class="modal-box cfr-box" style="max-width:420px"><div class="cfr-top"><div><p class="cfr-t">WhatsApp da Fabiola</p><p class="cfr-s">Informe uma única vez. Fica salvo para os próximos envios.</p></div><button type="button" onclick="document.getElementById('modal-confra-ftel').remove()" aria-label="Fechar">✕</button></div>
-    <div style="padding:16px 20px 20px"><input id="cf-ftel" type="tel" inputmode="tel" placeholder="(91) 9 0000-0000" value="${String(_confra.financeiraTel||'').replace(/"/g,'')}" style="width:100%;box-sizing:border-box;padding:14px;border:1.5px solid #ccc;border-radius:10px;font-size:18px;margin-bottom:12px">
-    <button type="button" class="cf-btn cf-prim" onclick="confraFinanceiraTelSalvar()">✔ Salvar e enviar</button></div></div>`;
+  el.innerHTML = `<div class="modal-box cfr-box" style="max-width:420px"><div class="cfr-top"><div><p class="cfr-t">Enviar a lista pelo WhatsApp</p><p class="cfr-s">Digite o número de quem vai receber (não fica salvo).</p></div><button type="button" onclick="document.getElementById('modal-confra-ftel').remove()" aria-label="Fechar">✕</button></div>
+    <div style="padding:16px 20px 20px"><input id="cf-ftel" type="tel" inputmode="tel" autocomplete="off" placeholder="(91) 9 0000-0000" onkeydown="if(event.key==='Enter')confraFinanceiraTelEnviar()" style="width:100%;box-sizing:border-box;padding:14px;border:1.5px solid #ccc;border-radius:10px;font-size:18px;margin-bottom:12px">
+    <button type="button" class="cf-btn cf-prim" onclick="confraFinanceiraTelEnviar()">📤 Enviar</button></div></div>`;
   document.body.appendChild(el);
   setTimeout(()=>document.getElementById('cf-ftel')?.focus(),50);
 };
-window.confraFinanceiraTelSalvar = async function(){
-  const v = (document.getElementById('cf-ftel')?.value||'').trim();
-  if(!formatarTelBR(v)){ toast('Número inválido. Use DDD + número.','warn'); return; }
-  try{ await setDoc(doc(db,'config','confra'), { financeiraTel: v }, { merge:true }); _confra.financeiraTel = v; }
-  catch(e){ toast('Não consegui salvar o número.','warn'); return; }
+window.confraFinanceiraTelEnviar = async function(){
+  const tel = formatarTelBR((document.getElementById('cf-ftel')?.value||'').trim());
+  if(!tel){ toast('Número inválido. Use DDD + número.','warn'); return; }
+  const L = await _confraListaCaixinha(); if(!L || !L.lista.length){ toast('Ninguém pendente para enviar.','warn'); return; }
   document.getElementById('modal-confra-ftel')?.remove();
-  confraEnviarFinanceira();
+  filaWhatsIniciar(_confraTextoFinanceira(L).map((t,i,a)=>({ nome:'WhatsApp'+(a.length>1?` (parte ${i+1}/${a.length})`:''), aoEnviar:()=>{}, url:`https://wa.me/${tel}?text=${encodeURIComponent(t)}` })), 'sogi_zap_confra');
 };
 window.confraCobrarCaixinha = function(id){
   const _pdx = _confraPend[id], _mx = ministros.find(y=>y.id===id);
