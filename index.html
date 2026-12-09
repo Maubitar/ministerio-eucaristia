@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.38.2';
+const APP_VERSAO = '21.38.3';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -2137,7 +2137,7 @@ async function _sorteioSalvar(){
 function _sorAleatorio(n){ const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
 function _sorElegiveis(){
   const ja = new Set(_sorteio.sorteados.map(x=>x.ministroId));
-  return ministros.filter(m=>m.ativo!==false && _confraResp[m.id]?.status==='sim' && !ja.has(m.id));
+  return ministros.filter(m=>m.ativo!==false && _confraResp[m.id]?.status==='sim' && !_confraRetirados[m.id] && !ja.has(m.id));
 }
 function _sorNumerosLivres(){
   const usados = new Set(_sorteio.sorteados.map(x=>x.n));
