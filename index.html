@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.38.3';
+const APP_VERSAO = '21.39.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -1731,8 +1731,8 @@ window.renderConfra = async function(){
     try{
       _confraEntUnsub = onSnapshot(doc(db,'config','confra_entradas'), d=>{
         const x = d.exists() ? d.data() : null;
-        _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraConvidados = {}; _confraRetirados = {}; _confraIsentos = {};
-        if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.isentos||{}).forEach(k=>{ if(x.isentos[k]) _confraIsentos[k] = 1; }); Object.keys(x.retirados||{}).forEach(k=>{ if(x.retirados[k]) _confraRetirados[k] = x.retirados[k]; }); Object.keys(x.notas||{}).forEach(k=>{ if(x.notas[k]) _confraNotas[k] = x.notas[k]; }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) _confraDoacoes[k] = x.doacoes[k]; }); Object.keys(x.convidados||{}).forEach(k=>{ if(x.convidados[k] && x.convidados[k].nome) _confraConvidados[k] = x.convidados[k]; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
+        _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraConvidados = {}; _confraPromessas = {}; _confraRetirados = {}; _confraIsentos = {};
+        if(x && _confra && x.eventoId===_confra.id){ Object.keys(x.isentos||{}).forEach(k=>{ if(x.isentos[k]) _confraIsentos[k] = 1; }); Object.keys(x.retirados||{}).forEach(k=>{ if(x.retirados[k]) _confraRetirados[k] = x.retirados[k]; }); Object.keys(x.notas||{}).forEach(k=>{ if(x.notas[k]) _confraNotas[k] = x.notas[k]; }); Object.keys(x.doacoes||{}).forEach(k=>{ if(x.doacoes[k] && x.doacoes[k].nome) _confraDoacoes[k] = x.doacoes[k]; }); Object.keys(x.convidados||{}).forEach(k=>{ if(x.convidados[k] && x.convidados[k].nome) _confraConvidados[k] = x.convidados[k]; }); Object.keys(x.promessas||{}).forEach(k=>{ if(x.promessas[k] && x.promessas[k].tipo) _confraPromessas[k] = x.promessas[k]; }); Object.keys(x.entradas||{}).forEach(k=>{ if(x.entradas[k]) _confraEntradas[k] = x.entradas[k]; }); Object.keys(x.cortAc||{}).forEach(k=>{ if(x.cortAc[k]>0) _confraCortAc[k] = x.cortAc[k]; }); }
         { if(document.getElementById('s-confra')?.style.display==='block') desenharConfra(); else if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra(); }
       }, ()=>{});
     }catch(e){}
@@ -1766,7 +1766,7 @@ async function _confraRespPlanoB(){
 const _brl = v => Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const CONFRA_PIX = 'financeiromece@gmail.com';
 function _confraLinkPag(ev, ministroId){ return `${APP_URL}/?confra=${ev.id}&m=${ministroId}&pag=1${_confraParamsEntrada(ministroId)}&v=${APP_VERSAO}`; }
-let _confraEntradas = {}, _confraCortAc = {}, _confraNotas = {}, _confraDoacoes = {}, _confraConvidados = {}, _confraRetirados = {}, _confraIsentos = {}, _confraPend = {}, _confraPendT = null, _confraEntUnsub = null;   // _confraCortAc: id -> nº de acompanhantes com cortesia
+let _confraEntradas = {}, _confraCortAc = {}, _confraNotas = {}, _confraDoacoes = {}, _confraConvidados = {}, _confraPromessas = {}, _confraRetirados = {}, _confraIsentos = {}, _confraPend = {}, _confraPendT = null, _confraEntUnsub = null;   // _confraCortAc: id -> nº de acompanhantes com cortesia
    // id do ministro -> 'propria' (paga a própria entrada) | 'cortesia' (coordenação paga)
 function _confraDebito(r, ev, id){
   ev = ev || _confra;
@@ -1863,6 +1863,7 @@ function desenharConfra(){
     const r = _confraResp[m.id];
     const st = r ? r.status : 'sem';
     if(_confraFiltro==='deve'){ if(_confraDebito(r,null,m.id).aberto<=0) return false; }
+    else if(_confraFiltro==='promessa'){ if(!_confraPromessas[m.id] || st!=='sim') return false; }
     else if(_confraFiltro==='conferir'){ if(!_confraDebito(r,null,m.id).informado) return false; }
     else if(_confraFiltro==='falta'){ if(_confraEnviado(m.id)) return false; }
     else if(_confraFiltro==='enviado'){ if(st!=='sem' || !_confraEnv[m.id]) return false; }
@@ -1886,18 +1887,21 @@ function desenharConfra(){
     const quando = _confraEnv[m.id] ? (new Date(_confraEnv[m.id]).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' às '+new Date(_confraEnv[m.id]).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})) : '';
     const envPill = r ? '' : (env ? `<button type="button" class="cf-env-p cf-env-ok" onclick="confraAlternarEnvio('${m.id}')" aria-label="Convite enviado. Toque para desmarcar">✔ Enviado${quando?' em '+quando:''}</button>` : (tel ? (_confraAberto[m.id] ? `<button type="button" class="cf-env-p" style="background:#fff3cd;color:#7a5600;border:2px solid #e0a800" onclick="confraAlternarEnvio('${m.id}')" aria-label="Toque para confirmar que enviou">⏳ Você enviou? Toque aqui para confirmar</button>` : `<button type="button" class="cf-env-p cf-env-no" onclick="confraAlternarEnvio('${m.id}')" aria-label="Falta enviar. Toque para marcar como enviado">✖ Falta enviar</button>`) : `<button type="button" class="cf-env-p cf-env-no" onclick="confraManual('${m.id}')" aria-label="Sem telefone cadastrado">✖ Sem telefone — não recebeu</button>`));
     const _ret = !!_confraRetirados[m.id], _pd = _confraPend[m.id], _saidaEnv = _confraEnv['saida_'+m.id];
-    const _pendente = (r?.status==='sim' && !_ret && _pd && !_confraIsentos[m.id] && !_confraEntradas[m.id]);
+    const _pendente = (r?.status==='sim' && !_ret && _pd && !_confraIsentos[m.id] && !_confraEntradas[m.id] && !_confraPromessas[m.id]);
     const _isento = (r?.status==='sim' && _confraIsentos[m.id]);
     const _btn = (cls,fn,txt)=>`<button type="button" class="cf-sb ${cls}" onclick="${fn}">${txt}</button>`;
     const _mais = (id,itens)=>`<details class="cf-mais"><summary>Mais opções</summary><div class="cf-mais-l">${itens.filter(i=>i[2]).map(i=>`<button type="button" onclick="${i[1]}">${i[0]}</button>`).join('')}</div></details>`;
     const _avisar = tel && !_saidaEnv ? _btn('cf-sb-verm',`confraAvisarSaida('${m.id}')`,'📲 Avisar saída') : '';
     const _enviado = _saidaEnv ? '<span class="cf-alerta-ok">✔ Aviso enviado</span>' : '';
-    const alerta = (r?.status==='sim' && _ret)
+    const _pi = (r?.status==='sim' && !_ret) ? _promInfo(m.id) : null;
+    const alerta = _pi ? (()=>{ const ab=_promAberto(m.id);
+        return `<div class="cf-alerta ${_pi.vencida?'cf-alerta-amar':'cf-alerta-info'}"><div class="cf-alerta-t"><b>${_pi.vencida?'⚠️ Prazo combinado venceu · ':'📅 '}${_pi.texto}${ab.total>0?' · '+_brl(ab.total)+' em aberto':''}</b>${_pi.obs?`<span>${String(_pi.obs).replace(/</g,'&lt;')}</span>`:''}${_pi.vencida?'<span>A Coordenação decide: manter na lista ou retirar.</span>':''}</div><div class="cf-alerta-b">${ab.cx>0?_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou'):''}${_btn('',`confraPromessa('${m.id}')`,'✏️ Alterar combinado')}${_pi.vencida?_btn('cf-sb-verm',`confraRetirar('${m.id}',true)`,'⛔ Retirar da lista'):''}</div></div>`; })()
+      : (r?.status==='sim' && _ret)
       ? `<div class="cf-alerta cf-alerta-verm"><div class="cf-alerta-t"><b>⛔ Fora da lista do buffet</b>${_enviado||'<span class="cf-alerta-ok">Aviso ainda não enviado</span>'}</div><div class="cf-alerta-b">${_avisar}${_btn('','confraRetirar(\''+m.id+'\',false)','↩ Voltar à lista')}</div></div>`
       : _pendente
-      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente · ${_brl(_pd.devido)}</b><span>${_pd.meses} · sairá da lista se não regularizar</span>${_enviado}</div><div class="cf-alerta-b">${_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou')}${tel?_btn('',`confraCobrarCaixinha('${m.id}')`,'💬 Cobrar'):''}${_mais(m.id,[['📲 Avisar saída',`confraAvisarSaida('${m.id}')`,!!(tel&&!_saidaEnv)],['⛔ Retirar da lista',`confraRetirar('${m.id}',true)`,true],['🤝 Pro bono na caixinha',`confraProBonoCaixinha('${m.id}')`,true],['🎟️ Convidado: sem caixinha',`confraIsento('${m.id}',true)`,true],['📅 Entrou no meio do ano',`confraNovos('${m.id}')`,true]])}</div></div>` : '';
-    const _semAlerta = (r?.status==='sim' || _confraEntradas[m.id]) && !_ret && _pd && !_pendente;
-    const cxLivre = _semAlerta ? `<div class="cf-alerta cf-alerta-neutro"><div class="cf-alerta-t"><span>Caixinha em aberto: ${_pd.meses} · ${_brl(_pd.devido)} <i>(não afeta a entrada)</i></span></div><div class="cf-alerta-b">${_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono')}</div></div>` : '';
+      ? `<div class="cf-alerta cf-alerta-amar"><div class="cf-alerta-t"><b>⚠️ Caixinha pendente · ${_brl(_pd.devido)}</b><span>${_pd.meses} · sairá da lista se não regularizar</span>${_enviado}</div><div class="cf-alerta-b">${_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou')}${tel?_btn('',`confraCobrarCaixinha('${m.id}')`,'💬 Cobrar'):''}${_btn('',`confraPromessa('${m.id}')`,'📅 Combinar')}${_mais(m.id,[['📲 Avisar saída',`confraAvisarSaida('${m.id}')`,!!(tel&&!_saidaEnv)],['⛔ Retirar da lista',`confraRetirar('${m.id}',true)`,true],['🤝 Pro bono na caixinha',`confraProBonoCaixinha('${m.id}')`,true],['🎟️ Convidado: sem caixinha',`confraIsento('${m.id}',true)`,true],['📅 Entrou no meio do ano',`confraNovos('${m.id}')`,true]])}</div></div>` : '';
+    const _semAlerta = (r?.status==='sim' || _confraEntradas[m.id]) && !_ret && _pd && !_pendente && !_confraPromessas[m.id];
+    const cxLivre = _semAlerta ? `<div class="cf-alerta cf-alerta-neutro"><div class="cf-alerta-t"><span>Caixinha em aberto: ${_pd.meses} · ${_brl(_pd.devido)} <i>(não afeta a entrada)</i></span></div><div class="cf-alerta-b">${_btn('cf-sb-prim',`confraBaixaCaixinha('${m.id}')`,'✔ Já pagou')}${_btn('cf-sb-rox',`confraProBonoCaixinha('${m.id}')`,'🤝 Pro bono')}${_btn('',`confraPromessa('${m.id}')`,'📅 Combinar')}</div></div>` : '';
     const isentoLinha = _isento ? `<div class="cf-isento">🎟️ Convidado — sem cobrança de caixinha <a href="#" onclick="confraIsento('${m.id}',false);return false">desfazer</a></div>` : '';
     return `<div class="cf-row ${env?'cf-env':'cf-falta'}"><div class="cf-nm"><b>${m.nome}</b>${badge}${dchip}${envPill}${acLinha}${isentoLinha}</div><div class="cf-ac">${lembrar}${btnDeb}${ev.valor ? `<button type="button" class="cf-mini" onclick="confraEntrada('${m.id}')" aria-label="Entrada do ministro: cortesia ou paga a própria">🎟️ Entrada</button>` : ''}<button type="button" class="cf-mini cf-edit" onclick="confraManual('${m.id}')" aria-label="Registrar resposta manualmente">✎</button></div>${alerta}${cxLivre}</div>`;
   };
@@ -1906,7 +1910,7 @@ function desenharConfra(){
     <span style="display:inline-flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">Novo prazo: <input id="cf-novo-prazo" type="date" value="${_p7s}" style="font-size:16px;padding:8px;border:2px solid #A32D2D;border-radius:10px"> <button type="button" class="cf-btn cf-prim" onclick="confraEstenderPrazo()" style="min-height:44px;padding:0 16px">📅 Estender prazo</button></span></div>` : '';
   const avisoDiag = avisoPrazo + (_confraRespErro ? `<div style="background:#fcebeb;border:2px solid #A32D2D;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a1f1f;font-weight:700;font-size:14px">⚠️ O app perdeu a conexão com as respostas. A lista pode estar desatualizada. <button type="button" class="cf-mini" onclick="renderConfra()" style="margin-left:6px">🔄 Atualizar agora</button></div>` : '') +
     (orfas.length ? `<div style="background:#fff3cd;border:2px solid #e0a800;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#7a5600;font-size:14px;line-height:1.5"><b>⚠️ ${orfas.length} resposta(s) não encontraram o ministro na lista:</b><br>${orfas.map(r=>`${String(r.nome||'(sem nome)').replace(/</g,'&lt;')} — ${r.status==='sim'?'vai'+(r.acompanhantes?' + '+r.acompanhantes:''):'não vai'}`).join('<br>')}<br><span style="font-size:12px">Provavelmente o cadastro desse ministro foi refeito. Registre a resposta pelo ✎ no ministro certo.</span></div>` : '');
-  const _pendIds = Object.keys(_confraPend).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id] && !_confraIsentos[id] && !_confraEntradas[id]);
+  const _pendIds = Object.keys(_confraPend).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id] && !_confraIsentos[id] && !_confraEntradas[id] && !_confraPromessas[id]);
   const _retIds = Object.keys(_confraRetirados).filter(id=>_confraRetirados[id] && _confraResp[id]?.status==='sim');
   const _naoAv = _pendIds.concat(_retIds).filter(id=>!_confraEnv['saida_'+id]).length;
   const _it = (n,txt,btn)=>`<div class="cf-at"><div class="cf-at-t"><b>${n}</b><span>${txt}</span></div><div class="cf-at-b">${btn}</div></div>`;
@@ -1918,6 +1922,9 @@ function desenharConfra(){
   if(ev.valor && fin.devedores) _itens.push(_it(fin.devedores, `com valor a pagar · ${_brl(fin.aberto)}`, _b('','confraCobrarTodos()','💬 Cobrar')));
   if(nNomes) _itens.push(_it(nNomes, 'acompanhantes sem nome', _b('cf-sb-prim','confraPedirNomes()','👥 Pedir nomes')));
   if(nNomesRep) _itens.push(_it(nNomesRep, 'pedidos de nome sem resposta', _b('','confraPedirNomes(true)','🔁 Repetir pedido')));
+  const _nProm = Object.keys(_confraPromessas).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id]);
+  const _nVenc = _nProm.filter(id=>_promInfo(id)?.vencida).length;
+  if(_nProm.length) _itens.push(_it(_nProm.length, `com pagamento combinado${_nVenc?` · <b style="color:#b3501d">${_nVenc} com prazo vencido</b>`:''}`, _b('',"confraFiltrar('promessa')",'📅 Ver')));
   if(_pendIds.length || _retIds.length){
     const tx = (_pendIds.length?`marcados para sair (caixinha pendente)`:'') + (_retIds.length?`${_pendIds.length?' · ':''}${_retIds.length} já retirado(s)`:'');
     _itens.push(_it(_pendIds.length || _retIds.length, tx, (_naoAv?_b('cf-sb-verm','confraAvisarSaidaTodos()',`📲 Avisar (${_naoAv})`):'')+(_pendIds.length?_b('cf-sb-verm','confraRetirarTodos()','⛔ Retirar da lista'):'')));
@@ -2010,7 +2017,7 @@ window.confraSalvar = async function(){
 
 window.confraNovo = async function(){
   if(!confirm('Começar um NOVO evento? As respostas do evento atual continuam guardadas, mas a lista começa do zero.')) return;
-  _confra = null; _confraResp = {}; _confraEnv = {}; _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraConvidados = {}; _confraRetirados = {}; _confraIsentos = {}; _confraPend = {};
+  _confra = null; _confraResp = {}; _confraEnv = {}; _confraEntradas = {}; _confraCortAc = {}; _confraNotas = {}; _confraDoacoes = {}; _confraConvidados = {}; _confraPromessas = {}; _confraRetirados = {}; _confraIsentos = {}; _confraPend = {};
   if(_confraUnsub){ try{ _confraUnsub(); }catch(e){} _confraUnsub = null; }
   if(_confraEnvUnsub){ try{ _confraEnvUnsub(); }catch(e){} _confraEnvUnsub = null; }
   try{ await deleteDoc(doc(db,'config','confra')); }catch(e){}
@@ -2302,6 +2309,7 @@ window.confraDebito = function(id){
       <input id="cfd-valor" type="number" min="0" step="0.01" value="${d.aberto.toFixed(2)}" style="width:100%;min-height:48px;border:1.5px solid #cde8d8;border-radius:12px;font-size:17px;font-weight:700;padding:0 12px;margin:0 0 8px;box-sizing:border-box">
       <button type="button" class="cf-btn cf-prim" onclick="confraRegistrarPagamento('${id}')">✓ Registrar pagamento</button>` : '<p style="text-align:center;font-weight:700;color:#085041;margin:12px 0">✅ Tudo pago</p>'}
     ${d.aberto>0 && tel ? `<button type="button" class="cf-btn cf-sec" onclick="confraCobrar('${id}')">💬 Cobrar por WhatsApp</button>` : ''}
+    ${d.aberto>0 ? `<button type="button" class="cf-btn cf-sec" onclick="document.getElementById('modal-confra-deb').remove();confraPromessa('${id}')">📅 Combinar pagamento</button>` : ''}
     ${d.devido>0 ? `<button type="button" class="cf-btn cf-sec" onclick="confraCopiarLinkPag('${id}')">🔗 Copiar link de pagamento</button>` : ''}
     ${d.pago>0 ? `<button type="button" class="cf-btn cf-sec" onclick="confraZerarPagamento('${id}')">Corrigir: zerar pagamentos deste ministro</button>` : ''}
   </div>`;
@@ -2429,6 +2437,50 @@ window.confraDoacao = function(){
     ${lista.length ? lista.map(([k,d])=>`<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee"><div style="flex:1;font-size:14px"><b>${esc(d.nome)}</b>${d.obs?`<br><span style="font-size:12px;color:#777">${esc(d.obs)}</span>`:''}</div><button type="button" onclick="confraDoacaoDel('${k}')" style="border:1.5px solid #A32D2D;background:#fff;color:#A32D2D;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Remover</button></div>`).join('') : '<p style="font-size:13px;color:#888;margin:0">Nenhuma ainda.</p>'}
   </div>`;
   document.body.appendChild(el);
+};
+window.confraPromessa = function(id){
+  const m = ministros.find(x=>x.id===id); if(!m || !_confra) return;
+  const p = _confraPromessas[id] || null, ab = _promAberto(id);
+  const ex = document.getElementById('modal-confra-prom'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-confra-prom'; el.className = 'modal-bg'; el.style.display = 'flex'; el.style.zIndex = 10003;
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const tipo = p ? p.tipo : 'promessa';
+  el.innerHTML = `<div class="modal-box cfr-box" style="max-width:480px"><div class="cfr-top"><div><p class="cfr-t">Pagamento combinado</p><p class="cfr-s">${String(m.nome).replace(/</g,'&lt;')}${ab.total>0?' · '+_brl(ab.total)+' em aberto':''}</p></div><button type="button" onclick="document.getElementById('modal-confra-prom').remove()" aria-label="Fechar">✕</button></div>
+    <div style="padding:16px 20px 20px">
+      <p class="cfr-lbl">Como ficou combinado</p>
+      <div class="cfr-forma"><label><input type="radio" name="prom-tipo" value="promessa" ${tipo==='promessa'?'checked':''} onchange="document.getElementById('prom-data-b').style.display='block'"><span>📅 Prometeu pagar<small>com data provável</small></span></label><label><input type="radio" name="prom-tipo" value="liberado" ${tipo==='liberado'?'checked':''} onchange="document.getElementById('prom-data-b').style.display='none'"><span>🤝 Liberado<small>acordo da Coordenação</small></span></label></div>
+      <div id="prom-data-b" style="display:${tipo==='promessa'?'block':'none'};margin-bottom:12px"><p class="cfr-lbl">Data provável do pagamento</p><input id="prom-data" type="date" value="${p&&p.data?p.data:''}" style="width:100%;box-sizing:border-box;padding:13px;border:1.5px solid #ccc;border-radius:10px;font-size:16px"></div>
+      <p class="cfr-lbl">Observação (opcional)</p>
+      <textarea id="prom-obs" rows="2" placeholder="Ex.: recebe o salário dia 20; pediu à Coordenação" style="width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #ccc;border-radius:10px;font-size:15px;font-family:inherit;margin-bottom:12px">${String(p&&p.obs||'').replace(/</g,'&lt;')}</textarea>
+      <p class="cfr-nota" style="margin:0 0 12px">O ministro <b>continua na lista</b> e a pendência fica aberta no Financeiro como promessa. A Coordenação dá o passe final: se o prazo vencer sem pagamento, você decide manter ou retirar.</p>
+      <button type="button" class="cf-btn cf-prim" onclick="confraPromessaSalvar('${id}')">✔ Salvar combinado</button>
+      ${p?`<button type="button" class="cf-btn cf-sec" style="margin-top:8px" onclick="confraPromessaRemover('${id}')">Remover combinado</button>`:''}
+    </div></div>`;
+  document.body.appendChild(el);
+};
+window.confraPromessaSalvar = async function(id){
+  if(!_confra) return;
+  const tipo = document.querySelector('#modal-confra-prom input[name=prom-tipo]:checked')?.value || 'promessa';
+  const data = tipo==='promessa' ? (document.getElementById('prom-data')?.value||'') : '';
+  if(tipo==='promessa' && !data){ toast('Informe a data provável do pagamento.','warn'); return; }
+  const obs = (document.getElementById('prom-obs')?.value||'').trim().slice(0,300);
+  const reg = { tipo, data, obs, em: Date.now() };
+  const bak = _confraPromessas[id]; _confraPromessas[id] = reg;
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, promessas:{ [id]: reg }, atualizadoEm:Date.now() }, { merge:true }); toast('✔ Combinado registrado. Continua na lista.','ok'); }
+  catch(e){ if(bak) _confraPromessas[id]=bak; else delete _confraPromessas[id]; toast('Não consegui salvar. Tente de novo.','warn'); return; }
+  document.getElementById('modal-confra-prom')?.remove();
+  desenharConfra(); if(document.getElementById('modal-confra-rel')) _confraRelCxDesenhar();
+  if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra();
+};
+window.confraPromessaRemover = async function(id){
+  if(!_confra || !_confraPromessas[id]) return;
+  const bak = _confraPromessas[id]; delete _confraPromessas[id];
+  try{ await setDoc(doc(db,'config','confra_entradas'), { eventoId:_confra.id, promessas:{ [id]: null }, atualizadoEm:Date.now() }, { merge:true }); }
+  catch(e){ _confraPromessas[id]=bak; toast('Não consegui remover.','warn'); return; }
+  document.getElementById('modal-confra-prom')?.remove();
+  desenharConfra(); if(document.getElementById('modal-confra-rel')) _confraRelCxDesenhar();
+  if(window._finConfraAtivo && typeof finDesenharConfra==='function') finDesenharConfra();
 };
 window.confraConvidados = function(){
   if(!_confra) return;
@@ -2599,6 +2651,19 @@ window.confraRelacaoAcompanhantes = function(){
 };
 // Quem disse SIM na confraternização mas tem mensalidade da caixinha pendente (regra: confirmou = precisa estar em dia).
 // Lê direto da nuvem, então funciona na tela da Confraternização e na aba Confra do Financeiro.
+// Pagamento combinado com a Coordenação: 'promessa' (com data provável) ou 'liberado' (sem data). O ministro continua na lista.
+function _promInfo(id){
+  const p = _confraPromessas[id]; if(!p) return null;
+  const hoje = _hojeLocal();
+  const dt = p.data ? p.data.split('-').reverse().join('/') : '';
+  const vencida = p.tipo==='promessa' && p.data && p.data < hoje;
+  return { ...p, dt, vencida, texto: p.tipo==='liberado' ? 'Liberado pela Coordenação' : (dt ? 'Prometeu pagar até '+dt : 'Prometeu pagar depois') };
+}
+function _promAberto(id){
+  const cx = (_confraPend[id] && !_confraIsentos[id]) ? _confraPend[id].devido : 0;
+  const cf = _confraResp[id]?.status==='sim' ? _confraDebito(_confraResp[id],null,id).aberto : 0;
+  return { cx, cf, total: cx+cf };
+}
 // Primeiro mês (0–11) em que o ministro passa a dever caixinha no ano do evento. Quem entrou no meio do ano começa no mês marcado.
 function _confraCxInicio(m, ano){
   const d = String(m && m.caixinhaDesde || '');
@@ -2627,16 +2692,17 @@ function _confraRelCxDesenhar(){
   const L = _relCxLista, esc = t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
   const tot = L.lista.reduce((t,x)=>t+x.devido,0);
   const cobrados = L.lista.filter(x=>_confraEnv['caixinha_'+x.m.id]).length;
-  const faltam = L.lista.filter(x=>!_confraEnv['caixinha_'+x.m.id] && formatarTelBR(x.m.tel)).length;
+  const faltam = L.lista.filter(x=>!_confraEnv['caixinha_'+x.m.id] && !_confraPromessas[x.m.id] && formatarTelBR(x.m.tel)).length;
   const mesesTxt = x=>{ const n = x.pend.length, ab = i=>FIN_MESES_NOME[FIN_MESES[i]].slice(0,3); return n<=4 ? x.pend.map(ab).join(' · ') : `${ab(x.pend[0])} a ${ab(x.pend[n-1])}`; };
   const linhas = L.lista.map(x=>{
     const id = x.m.id, tel = formatarTelBR(x.m.tel), env = _confraEnv['caixinha_'+id];
-    const tags = (_confraEntradas[id]==='cortesia'?'<span class="cfr-tag">Cortesia na entrada</span>':_confraEntradas[id]==='propria'?'<span class="cfr-tag">Paga a própria entrada</span>':'') + (_confraRetirados[id]?'<span class="cfr-tag cfr-tag-v">Fora da lista</span>':'');
+    const _pr = _promInfo(id);
+    const tags = (_pr?`<span class="cfr-tag cfr-tag-p">${_pr.vencida?'⚠️ ':'📅 '}${_pr.texto}</span>`:'') + (_confraEntradas[id]==='cortesia'?'<span class="cfr-tag">Cortesia na entrada</span>':_confraEntradas[id]==='propria'?'<span class="cfr-tag">Paga a própria entrada</span>':'') + (_confraRetirados[id]?'<span class="cfr-tag cfr-tag-v">Fora da lista</span>':'');
     const quando = env ? new Date(env).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) : '';
     const cobrar = !tel ? '<span class="cfr-sem">Sem telefone</span>'
       : env ? `<button type="button" class="cfr-b cfr-b-ok" onclick="confraCobrarCaixinha('${id}')">✔ Cobrado em ${quando}<small>Cobrar de novo</small></button>`
       : `<button type="button" class="cfr-b cfr-b-p" onclick="confraCobrarCaixinha('${id}')">💬 Cobrar pelo WhatsApp</button>`;
-    const btn = `${cobrar}<button type="button" class="cfr-b cfr-b-pg" onclick="confraBaixaCaixinha('${id}')">✔ Já pagou</button><details class="cf-mais"><summary>Mais</summary><div class="cf-mais-l"><button type="button" onclick="confraProBonoCaixinha('${id}')">🤝 Pro bono na caixinha</button><button type="button" onclick="confraIsento('${id}',true)">🎟️ Convidado: sem caixinha</button></div></details>`;
+    const btn = `${cobrar}<button type="button" class="cfr-b cfr-b-pg" onclick="confraBaixaCaixinha('${id}')">✔ Já pagou</button><details class="cf-mais"><summary>Mais</summary><div class="cf-mais-l"><button type="button" onclick="confraPromessa('${id}')">📅 Combinar pagamento</button><button type="button" onclick="confraProBonoCaixinha('${id}')">🤝 Pro bono na caixinha</button><button type="button" onclick="confraIsento('${id}',true)">🎟️ Convidado: sem caixinha</button></div></details>`;
     return `<div class="cfr-li"><div class="cfr-info"><b>${esc(x.m.nome)}</b><span class="cfr-mes">${mesesTxt(x)} · ${x.pend.length} ${x.pend.length>1?'meses':'mês'}</span>${tags?`<div class="cfr-tags">${tags}</div>`:''}</div><div class="cfr-val">${esc(_brl(x.devido))}</div><div class="cfr-acao">${btn}</div></div>`;
   }).join('');
   box.innerHTML = `<div class="cfr-kpis"><div><b>${L.lista.length}</b><span>ministro${L.lista.length===1?'':'s'}</span></div><div><b>${esc(_brl(tot))}</b><span>em aberto</span></div><div><b>${cobrados}/${L.lista.length}</b><span>já cobrados</span></div></div>
@@ -2716,7 +2782,7 @@ function _confraTextoFinanceira(L){
   const ab = i=>FIN_MESES_NOME[FIN_MESES[i]].slice(0,3);
   const mesTxt = x=>x.pend.length<=3 ? x.pend.map(ab).join(', ') : `${ab(x.pend[0])} a ${ab(x.pend[x.pend.length-1])}`;
   const cab = `*${ev.titulo||'Confraternização'} — Caixinha a conferir*\nMinistros que disseram SIM e ainda não acertaram a caixinha.\n\n*${ord.length} ministro${ord.length>1?'s':''} · ${_brl(tot)} em aberto*\n`;
-  const linhas = ord.map((x,i)=>`${i+1}. ${x.m.nome} — ${_brl(x.devido)} (${mesTxt(x)})`);
+  const linhas = ord.map((x,i)=>{ const pr=_promInfo(x.m.id); return `${i+1}. ${x.m.nome} — ${_brl(x.devido)} (${mesTxt(x)})${pr?` _${pr.texto}_`:''}`; });
   const partes = []; let atual = cab;
   linhas.forEach(l=>{ if((atual+'\n'+l).length > 1500){ partes.push(atual); atual = ''; } atual += (atual?'\n':'') + l; });
   if(atual) partes.push(atual);
@@ -2810,7 +2876,7 @@ window.confraAvisarCaixinha = async function(){
     const r = await _confraListaCaixinha();
     if(!r){ toast('Não há confraternização cadastrada.','warn'); return; }
     if(!r.lista.length){ toast('✓ Todos os que confirmaram estão em dia com a caixinha.','ok'); return; }
-    const comTel = r.lista.filter(x=>formatarTelBR(x.m.tel) && !_confraEnv['caixinha_'+x.m.id]);
+    const comTel = r.lista.filter(x=>formatarTelBR(x.m.tel) && !_confraEnv['caixinha_'+x.m.id] && !_confraPromessas[x.m.id]);
     const semTel = r.lista.filter(x=>!formatarTelBR(x.m.tel)).length;
     if(!comTel.length){ toast('Ninguém a cobrar agora (todos já cobrados ou sem telefone).','warn'); return; }
     if(!confirm(`Avisar ${comTel.length} ministro(s) que confirmaram e têm caixinha pendente?${semTel?`\n\n${semTel} sem telefone ficam de fora.`:''}\n\nO WhatsApp abre um por vez. Envie e toque em "✔ Enviei" aqui.`)) return;
@@ -2841,7 +2907,7 @@ window.confraAvisarSaida = function(id){
 };
 window.confraAvisarSaidaTodos = function(){
   if(!_confra) return;
-  const alvo = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraEnv['saida_'+m.id] && (_confraRetirados[m.id] || (_confraPend[m.id] && !_confraIsentos[m.id] && !_confraEntradas[m.id])));
+  const alvo = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraEnv['saida_'+m.id] && (_confraRetirados[m.id] || (_confraPend[m.id] && !_confraIsentos[m.id] && !_confraEntradas[m.id] && !_confraPromessas[m.id])));
   const comTel = alvo.filter(m=>formatarTelBR(m.tel)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
   const semTel = alvo.length - comTel.length;
   if(!comTel.length){ toast('Ninguém a avisar com telefone válido.','warn'); return; }
@@ -2956,7 +3022,7 @@ window.confraIsento = async function(id, v){
 };
 window.confraRetirarTodos = async function(){
   if(!_confra) return;
-  const ids = Object.keys(_confraPend).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id] && !_confraIsentos[id] && !_confraEntradas[id]);
+  const ids = Object.keys(_confraPend).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id] && !_confraIsentos[id] && !_confraEntradas[id] && !_confraPromessas[id]);
   if(!ids.length) return;
   const nomes = ids.map(id=>ministros.find(x=>x.id===id)?.nome).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
   if(!confirm(`Retirar da lista do buffet estes ${ids.length} ministro(s)?\n\n${nomes.join('\n')}\n\nEles e os acompanhantes deixam de contar nas listas e totais. Dá para devolver um a um.`)) return;
@@ -18838,6 +18904,10 @@ window.finDesenharConfra = function(){
   const kpi = (n,l,c)=>`<div style="flex:1;min-width:90px;background:#fff;border:1.5px solid #e6ece9;border-radius:12px;padding:10px;text-align:center"><b style="display:block;font-size:17px;color:${c||'#085041'}">${n}</b><span style="font-size:10px;color:#666">${l}</span></div>`;
   const btn = (fn,txt)=>`<button type="button" onclick="${fn}" style="flex:1;min-width:140px;padding:11px;border:1.5px solid #185FA5;border-radius:10px;background:#fff;color:#185FA5;font-size:12px;font-weight:700;cursor:pointer">${txt}</button>`;
   const comCobranca = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraRetirados[m.id] && ((_confraResp[m.id].acompanhantes||0)>0 || _confraEntradas[m.id]==='propria')).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const promIds = Object.keys(_confraPromessas).filter(id=>_confraResp[id]?.status==='sim' && !_confraRetirados[id]);
+  const promLinhas = promIds.map(id=>{ const m = ministros.find(x=>x.id===id); const pi = _promInfo(id), ab = _promAberto(id); return m ? { m, pi, ab } : null; }).filter(Boolean).sort((a,b)=>(a.pi.data||'9999').localeCompare(b.pi.data||'9999') || a.m.nome.localeCompare(b.m.nome,'pt-BR'));
+  const promTotal = promLinhas.reduce((t,x)=>t+x.ab.total,0);
+  const promSec = promLinhas.length ? `<div style="background:#eef4fb;border:1.5px solid #b9d0ea;border-radius:14px;padding:12px 14px;margin-bottom:14px"><p style="font-size:13px;font-weight:800;margin:0 0 2px;color:#185FA5">📅 Promessas e acordos em aberto (${promLinhas.length}) · ${_brl(promTotal)}</p><p style="font-size:11px;color:#5b7690;margin:0 0 8px">Continuam na lista. O passe final é da Coordenação.</p>${promLinhas.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 0;border-top:1px solid #d6e3f1"><div style="flex:1;min-width:0"><b style="font-size:14px">${esc(x.m.nome)}</b><div style="font-size:12px;color:${x.pi.vencida?'#b3501d':'#557'};font-weight:${x.pi.vencida?700:500}">${x.pi.vencida?'⚠️ Venceu · ':''}${esc(x.pi.texto)}${x.pi.obs?' · '+esc(x.pi.obs):''}</div></div><div style="text-align:right"><b style="font-size:14px;color:#b3501d">${x.ab.total>0?_brl(x.ab.total):'—'}</b><br><button type="button" onclick="confraPromessa('${x.m.id}')" style="margin-top:4px;border:1.5px solid #185FA5;background:#fff;color:#185FA5;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer">Alterar</button></div></div>`).join('')}</div>` : '';
   const cartoes = comCobranca.map(m=>{
     const { rows, d } = _confraLinhasPessoas(m);
     const status = d.devido<=0 ? '<span style="color:#0a6e57;font-weight:700">Tudo garantido</span>' : d.aberto<=0 ? (d.informado?'<span style="color:#7a5600;font-weight:700">Informou o pagamento</span>':'<span style="color:#0a6e57;font-weight:700">✓ Pago</span>') : `<span style="color:#A32D2D;font-weight:700">Falta ${_brl(d.aberto)}</span>`;
@@ -18866,6 +18936,7 @@ window.finDesenharConfra = function(){
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px">
       ${btn('confraRelatorioCaixinha()','⚠️ Confirmaram e não estão em dia')}${btn('confraAvisarCaixinha()','📲 Avisar caixinha pendente')}${btn('confraRelacaoAcompanhantes()','👥 Relação de acompanhantes')}${btn('confraRelatorioProBono()','📑 Relatório de cortesias')}${btn('confraImprimirLista()','🖨️ Lista para o buffet')}${btn('confraCopiarResumo()','📋 Copiar resumo')}${btn('confraCSV()','📊 Planilha (CSV)')}
     </div>
+    ${promSec}
     <p style="font-size:13px;font-weight:800;margin:0 0 6px;color:#085041">Quem leva acompanhante (${comCobranca.length}) — toque em "Recebi" quando pagar</p>
     ${cartoes || '<p style="font-size:13px;color:#888">Nenhum ministro confirmado com acompanhante ainda.</p>'}
     <details style="margin-top:12px"><summary style="font-size:13px;font-weight:700;color:#185FA5;cursor:pointer">Todos os ministros e respostas (${ministros.filter(m=>m.ativo!==false).length})</summary>${todos}</details>`;
@@ -22630,6 +22701,8 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cf-carregando{display:flex;flex-direction:column;align-items:center;gap:14px;padding:60px 20px;color:#557;font-weight:600}
 .cf-spin{width:34px;height:34px;border:4px solid #d8e6df;border-top-color:var(--verde-700);border-radius:50%;animation:cfspin .9s linear infinite}
 @keyframes cfspin{to{transform:rotate(360deg)}}
+.cf-alerta-info{background:#eef4fb;border:1.5px solid #b9d0ea}.cf-alerta-info .cf-alerta-t{color:#1d4f80}
+.cfr-tag-p{background:#e4effa;color:#1d4f80}
 .cf-isento{font-size:13px;color:#555}.cf-isento a{color:#555;margin-left:6px}
 
 .cf-pag{border-color:var(--ouro);color:#8a5a0c}
