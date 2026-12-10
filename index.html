@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.41.0';
+const APP_VERSAO = '21.43.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -621,7 +621,8 @@ let _usuarioLogado = null;  // {usuario, papel, nome}
 const PAPEIS = {
   coordenador: { nome:'Coordenação', cor:'#085041', secoes:'todas' },
   financeira:  { nome:'Financeira',  cor:'#185FA5', secoes:['inicio','financeiro','confra'] },
-  secretaria:  { nome:'Secretária',  cor:'#BA7517', secoes:['inicio','secretaria'] }
+  secretaria:  { nome:'Secretária',  cor:'#BA7517', secoes:['inicio','secretaria'] },
+  seguranca:   { nome:'Segurança',   cor:'#6B3FA0', secoes:['portaria'] }
 };
 
 // ===== MASTER (proprietário do sistema) =====
@@ -818,6 +819,7 @@ function mostrarLogin(){
         aplicarPermissoes();
         const papel = _usuarioLogado.papel;
         if(papel==='financeira'){ nav('financeiro'); }
+        else if(papel==='seguranca'){ nav('portaria'); }
         else if(papel==='secretaria'){ nav('secretaria'); }
         else {
                 // Restaura onde o coordenador parou
@@ -902,6 +904,7 @@ window.fazerLogin = async function(){
     // Direciona cada papel para sua área
     const papel = _usuarioLogado.papel;
     if(papel==='financeira'){ nav('financeiro'); }
+    else if(papel==='seguranca'){ nav('portaria'); }
     else if(papel==='secretaria'){ nav('secretaria'); }
     else {
             // Restaura onde o coordenador parou
@@ -1677,7 +1680,7 @@ function _confraMsgConvite(ev, m){
   const linhaEntrada = ent==='cortesia' ? `✅ *Sua entrada já está garantida pela Coordenação*: você não paga nada.${cAc?` A entrada de ${cAc} acompanhante${cAc>1?'s':''} também já está garantida.`:''}${brl?` Outros acompanhantes: ${brl} por pessoa.`:''}`
     : ent==='propria' ? `💳 *Sua entrada: ${brl}*. Depois de confirmar no link, é só pagar pelo PIX.${cAc?` A entrada de ${cAc} acompanhante${cAc>1?'s':''} já está garantida.`:''}`
     : `✅ *Ministro em dia* (ou com poucos meses a ajustar na caixinha) *não paga nada*.${brl?` Os *${brl} por pessoa* são só para os convidados.`:''}${cAc?` A entrada de ${cAc} acompanhante${cAc>1?'s':''} já está garantida.`:''}`;
-  const aviso = `${linhaEntrada}\n🎁 Teremos ótimos brindes para sorteio!\n👥 Se for levar acompanhante, escreva o nome dele no próprio link: o nome vai na lista do buffet.`;
+  const aviso = `${linhaEntrada}\n🎁 Teremos ótimos brindes para sorteio entre os ministros presentes (acompanhantes e convidados não concorrem).\n👥 Se for levar acompanhante, escreva o nome dele no próprio link: o nome vai na lista do buffet.`;
   const prazo = ev.prazo ? ` até ${ev.prazo.split('-').reverse().join('/')}` : '';
   return `Olá, ${nome}! 🙏\n\nA Coordenação MESCE convida você para a nossa *${ev.titulo||'Confraternização'}*:\n\n📅 ${_confraDataLonga(ev.data)}${ev.hora?` às ${ev.hora}`:''}\n📍 ${ev.local||'Local a definir'}\n\n${aviso}\n\nToque no link e responda se você *vai* ou *não poderá ir*${prazo}:\n\n${_confraLink(ev, m.id)}\n\nVenha confraternizar com a família MESCE. Esperamos você! 🕊️`;
 }
@@ -1957,7 +1960,8 @@ function desenharConfra(){
     </div>
     ${atencao}
     <div class="cf-rapido">
-      <button type="button" class="cf-btn cf-prim" onclick="confraImprimirLista()" ${t.sim?'':'disabled'}>🖨️ Lista de presença para o buffet</button>
+      <button type="button" class="cf-btn cf-prim" onclick="nav('portaria')" ${t.sim?'':'disabled'}>🛂 Portaria: marcar chegadas</button>
+      <button type="button" class="cf-btn cf-sec" onclick="confraImprimirLista()" ${t.sim?'':'disabled'}>🖨️ Imprimir lista de presença</button>
       <button type="button" class="cf-btn cf-sec" onclick="confraSorteio()" ${t.sim?'':'disabled'}>🎁 Sorteio de prêmios</button>
     </div>
     <div class="cf-grupos">
@@ -2088,41 +2092,192 @@ window.confraPedirNomes = function(repetir){
   if(!confirm(`${repetir?'Repetir o pedido de nomes para':'Pedir o nome dos acompanhantes a'} ${comTel.length} ministro(s)?${semTel?`\n\n${semTel} sem telefone ficam de fora.`:''}\n\nO WhatsApp abre um por vez. Envie e toque em "Próximo" aqui.`)) return;
   filaWhatsIniciar(comTel.map(m=>({ nome: m.nome, aoEnviar: ()=>_confraMarcarEnvio('nome_'+m.id, true), url:`https://wa.me/${formatarTelBR(m.tel)}?text=${encodeURIComponent(_confraMsgNomes(_confra, m, _confraResp[m.id]))}` })), 'sogi_zap_confra');
 };
-window.confraImprimirLista = function(){
-  if(!_confra) return;
-  const ev = _confra;
-  const vao = ministros.filter(m=>_confraResp[m.id]?.status==='sim' && !_confraRetirados[m.id]).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  const esc = x=>String(x||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
-  let n = 0, semNome = 0; const linhas = [];
-  vao.forEach(m=>{
-    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(_confraNomeProprio(m.nome))}</b></td><td>Ministro(a)</td><td class="ck">☐</td></tr>`);
-    _confraNomesAcomp(_confraResp[m.id]).forEach(nm=>{
-      n++; if(!nm) semNome++;
-      linhas.push(`<tr><td class="n">${n}</td><td>${nm?esc(_confraNomeProprio(nm)):'<i>(nome não informado)</i>'}</td><td>Acompanhante de ${esc(_confraNomeProprio(m.nome))}</td><td class="ck">☐</td></tr>`);
-    });
+// ====== PORTARIA: lista de entrada (celular do segurança + impressão) ======
+const _POR_LS = 'sogi_portaria_v1';
+let _por = { ev:null, resp:null, ret:{}, conv:{}, doa:{}, cheg:{}, docEv:null, pend:{}, grupos:[], filtro:'todos', busca:'', un:[], t:null, ent:false };
+function _porLS(){ try{ return JSON.parse(localStorage.getItem(_POR_LS)||'{}'); }catch(e){ return {}; } }
+function _porLSSalvar(o){ try{ localStorage.setItem(_POR_LS, JSON.stringify(Object.assign(_porLS(), o))); }catch(e){} }
+function _porSemAcento(t){ return String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+function _porEsc(t){ return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+// Monta as "famílias": cada ministro confirmado com seus acompanhantes, e os convidados da Coordenação, em ordem alfabética.
+function _porMontar(resp, ret, conv, doa){
+  const NP = _confraNomeProprio, grupos = [];
+  ministros.filter(m=>m.ativo!==false && resp[m.id]?.status==='sim' && !(ret||{})[m.id]).forEach(m=>{
+    const nomes = _confraNomesAcomp(resp[m.id]);
+    grupos.push({ ord:NP(m.nome), itens:[{ k:'m_'+m.id, nome:NP(m.nome), tipo:'Ministro(a)' }].concat(nomes.map((x,i)=>({ k:'a_'+m.id+'_'+i, nome: x?NP(x):'Acompanhante (nome não informado)', tipo:'Acompanhante de '+NP(m.nome).split(' ')[0], semNome:!x }))) });
   });
-  Object.values(_confraDoacoes).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
-    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(_confraNomeProprio(d.nome))}</b></td><td>Convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
+  Object.keys(conv||{}).forEach(id=>{ const d = conv[id]; if(d && d.nome) grupos.push({ ord:NP(d.nome), itens:[{ k:'c_'+id, nome:NP(d.nome), tipo:(d.cat||'Convidado')+' · Coordenação', conv:true }] }); });
+  Object.keys(doa||{}).forEach(id=>{ const d = doa[id]; if(d && d.nome) grupos.push({ ord:NP(d.nome), itens:[{ k:'d_'+id, nome:NP(d.nome), tipo:'Convidado(a) da Coordenação', conv:true }] }); });
+  grupos.sort((a,b)=>a.ord.localeCompare(b.ord,'pt-BR'));
+  return grupos;
+}
+function _porChegou(k){ const p = _por.pend[k]; return p ? p.v : !!_por.cheg[k]; }
+function _porHora(k){ const p = _por.pend[k]; const t = p ? (p.v?p.t:0) : (_por.cheg[k]||0); return (t && t>1e6) ? new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : ''; }
+function _porParar(){ _por.un.forEach(u=>{ try{ u(); }catch(e){} }); _por.un = []; clearTimeout(_por.t); }
+window.renderPortaria = async function(){
+  const cont = document.getElementById('portaria-body'); if(!cont) return;
+  _porParar();
+  const ls = _porLS(); _por.pend = ls.pend || {};
+  _por.resp = null; _por.ret = {}; _por.conv = {}; _por.doa = {}; _por.cheg = {}; _por.docEv = null; _por.ent = false;
+  cont.innerHTML = '<p class="cf-vazio">Carregando a lista...</p>';
+  let ev = null;
+  try{ const d = await getDoc(doc(db,'config','confra')); ev = d.exists() ? d.data() : null; }catch(e){ ev = ls.ev || null; }
+  if(!ev){ cont.innerHTML = '<p class="cf-vazio">Nenhuma confraternização cadastrada.</p>'; return; }
+  _por.ev = { id:ev.id, titulo:ev.titulo, data:ev.data, hora:ev.hora, local:ev.local };
+  _por.grupos = (ls.ev && ls.ev.id===ev.id && ls.grupos) ? ls.grupos : [];   // lista guardada no aparelho: abre na hora, mesmo sem sinal
+  _por.filtro = 'todos'; _por.busca = '';
+  _porEsqueleto();
+  _porDesenharLista();
+  const refaz = ()=>{
+    if(_por.resp && _por.ent){
+      _por.grupos = _porMontar(_por.resp, _por.ret, _por.conv, _por.doa);
+      _porLSSalvar({ ev:_por.ev, grupos:_por.grupos });
+    }
+    _porDesenharLista();
+  };
+  try{
+    _por.un.push(onSnapshot(doc(db,'config','confra_entradas'), d=>{
+      const x = d.exists() ? d.data() : null, ok = x && x.eventoId===ev.id;
+      _por.ret = ok ? (x.retirados||{}) : {}; _por.conv = ok ? (x.convidados||{}) : {}; _por.doa = ok ? (x.doacoes||{}) : {}; _por.ent = true; refaz();
+    }, ()=>{ _por.ent = true; refaz(); }));
+  }catch(e){ _por.ent = true; }
+  const aplicaResp = lista=>{ _por.resp = {}; lista.forEach(r=>{ if(r && r.ministroId) _por.resp[r.ministroId] = r; }); refaz(); };
+  const planoB = async ()=>{ if(_por.resp) return; try{ aplicaResp(await _restRespostasConfra(ev.id)); }catch(e){} };
+  try{
+    _por.un.push(onSnapshot(query(collection(db,'confra_respostas'), where('eventoId','==',ev.id)), snap=>{ const l = []; snap.forEach(d=>l.push(d.data())); aplicaResp(l); }, planoB));
+  }catch(e){ planoB(); }
+  _por.t = setTimeout(planoB, 5000);
+  let primeira = true;
+  try{
+    _por.un.push(onSnapshot(doc(db,'config','confra_portaria'), d=>{
+      const x = d.exists() ? d.data() : null;
+      _por.docEv = x ? x.eventoId : null;
+      _por.cheg = (x && x.eventoId===ev.id) ? (x.chegadas||{}) : {};
+      if(primeira){ primeira = false; Object.keys(_por.pend).forEach(_porEnviar); }
+      _porDesenharLista();
+    }, ()=>{ _porDesenharLista(); }));
+  }catch(e){}
+  if(!window._porOnline){ window._porOnline = true; window.addEventListener('online', ()=>{ Object.keys(_por.pend).forEach(_porEnviar); _porDesenharLista(); }); window.addEventListener('offline', ()=>_porDesenharLista()); }
+};
+function _porEsqueleto(){
+  const cont = document.getElementById('portaria-body'); if(!cont) return;
+  const ev = _por.ev, coord = _usuarioLogado && _usuarioLogado.papel!=='seguranca';
+  const dl = _confraDataLonga(ev.data);
+  cont.innerHTML = `${coord?'<button class="btn-voltar" onclick="voltar()">‹ Voltar</button>':''}
+    <div class="por-topo"><p class="por-t">🛂 Portaria</p><p class="por-s">${_porEsc(ev.titulo||'Confraternização')}${dl?' · '+_porEsc(dl):''}${ev.hora?' às '+_porEsc(ev.hora):''}</p>
+      <div class="por-cont"><b id="por-c1">0</b><span> de <b id="por-c2">0</b> chegaram</span></div><div class="por-bar"><i id="por-bi"></i></div><p id="por-sync" class="por-sync"></p></div>
+    <input id="por-busca" class="por-busca" type="search" placeholder="🔍 Buscar nome" autocomplete="off" oninput="porBuscar(this.value)">
+    <div class="por-chips" id="por-chips"></div>
+    <div class="por-acoes"><button type="button" onclick="porImprimir()">🖨️ Imprimir lista</button><button type="button" onclick="renderPortaria()">🔄 Atualizar</button></div>
+    <div id="por-lista"></div>
+    ${coord?`<details class="por-adm"><summary>⚙️ Coordenação</summary><button type="button" onclick="porLimpar()">Zerar todas as chegadas (novo teste ou novo evento)</button></details>`:''}`;
+}
+window.porBuscar = function(v){ _por.busca = v||''; _porDesenharLista(); };
+window.porFiltro = function(f){ _por.filtro = f; _porDesenharLista(); };
+function _porDesenharLista(){
+  const el = document.getElementById('por-lista'); if(!el || !_por.ev) return;
+  const todos = _por.grupos.reduce((a,g)=>a.concat(g.itens),[]);
+  const cheg = todos.filter(i=>_porChegou(i.k)).length, total = todos.length;
+  const set = (id,t)=>{ const e = document.getElementById(id); if(e) e.textContent = t; };
+  set('por-c1', cheg); set('por-c2', total);
+  const bi = document.getElementById('por-bi'); if(bi) bi.style.width = (total?Math.round(cheg*100/total):0)+'%';
+  const np = Object.keys(_por.pend).length, off = (typeof navigator!=='undefined' && navigator.onLine===false);
+  const sy = document.getElementById('por-sync');
+  if(sy){ sy.textContent = off ? '⚠️ Sem internet: as marcações ficam neste aparelho e sobem quando o sinal voltar.' : (np ? `⏳ Enviando ${np} marcação(ões)...` : '✓ Sincronizado com a Coordenação'); sy.className = 'por-sync'+((off||np)?' aviso':''); }
+  const faltam = total-cheg;
+  const ch = document.getElementById('por-chips');
+  if(ch) ch.innerHTML = [['todos','Todos',total],['faltam','Faltam',faltam],['chegaram','Chegaram',cheg]].map(c=>`<button type="button" class="${_por.filtro===c[0]?'on':''}" onclick="porFiltro('${c[0]}')">${c[1]} <b>${c[2]}</b></button>`).join('');
+  const q = _porSemAcento(_por.busca).trim();
+  let letra = '', out = '';
+  _por.grupos.forEach(g=>{
+    if(q && !g.itens.some(i=>_porSemAcento(i.nome).includes(q))) return;
+    const ck = g.itens.filter(i=>_porChegou(i.k)).length;
+    if(_por.filtro==='faltam' && ck===g.itens.length) return;
+    if(_por.filtro==='chegaram' && ck===0) return;
+    const l = (g.ord||'?').charAt(0).toUpperCase();
+    if(!q && _por.filtro==='todos' && l!==letra){ letra = l; out += `<p class="por-ab">${_porEsc(l)}</p>`; }
+    out += `<div class="por-g">${g.itens.map((it,ix)=>{ const ok = _porChegou(it.k), h = ok ? _porHora(it.k) : '';
+      return `<button type="button" class="por-l${ok?' ok':''}${ix?' sub':''}${it.conv?' conv':''}" onclick="porMarcar('${it.k}')" aria-pressed="${ok}"><span class="por-ck">${ok?'✓':''}</span><span class="por-n"><b>${_porEsc(it.nome)}</b><small>${_porEsc(it.tipo)}${h?' · chegou '+h:''}</small></span></button>`; }).join('')}
+      ${g.itens.length>1 && ck<g.itens.length ? `<button type="button" class="por-todos" onclick="porMarcarTodos('${g.itens[0].k}')">✓ Marcar todos desta família</button>` : ''}</div>`;
   });
-  Object.values(_confraConvidados).sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR')).forEach(d=>{
-    n++; linhas.push(`<tr><td class="n">${n}</td><td><b>${esc(_confraNomeProprio(d.nome))}</b></td><td>${esc(d.cat||'Convidado')} — convidado(a) da Coordenação</td><td class="ck">☐</td></tr>`);
-  });
-  const w = window.open('', '_blank');
-  if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
+  el.innerHTML = out || `<p class="cf-vazio">${_por.grupos.length ? 'Ninguém encontrado.' : (_por.resp===null ? 'Carregando a lista...' : 'Ainda não há confirmados na lista.')}</p>`;
+}
+function _porEnviar(k){
+  const p = _por.pend[k]; if(!p || !_por.ev) return;
+  const ev = _por.ev.id, trocar = !!(_por.docEv && _por.docEv!==ev), ch = {};
+  if(trocar) Object.keys(_por.pend).forEach(x=>{ ch[x] = _por.pend[x].v ? _por.pend[x].t : null; }); else ch[k] = p.v ? p.t : null;
+  const ref = doc(db,'config','confra_portaria');
+  let op; try{ op = trocar ? setDoc(ref,{ eventoId:ev, chegadas:ch }) : setDoc(ref,{ eventoId:ev, chegadas:ch },{ merge:true }); }catch(e){ return; }
+  if(trocar) _por.docEv = ev;
+  Promise.resolve(op).then(()=>{
+    Object.keys(ch).forEach(x=>{ const q = _por.pend[x]; if(q && (q.v?q.t:null)===ch[x]) delete _por.pend[x]; });
+    _porLSSalvar({ pend:_por.pend }); _porDesenharLista();
+  }).catch(()=>{});
+}
+function _porAplicar(k, v, t){ _por.pend[k] = { v, t }; _porLSSalvar({ pend:_por.pend }); _porEnviar(k); }
+window.porMarcar = function(k){
+  _porAplicar(k, !_porChegou(k), Date.now());
+  try{ if(navigator.vibrate) navigator.vibrate(25); }catch(e){}
+  _porDesenharLista();
+};
+window.porMarcarTodos = function(k0){
+  const g = _por.grupos.find(x=>x.itens[0].k===k0); if(!g) return;
+  const t = Date.now(); g.itens.forEach(i=>{ if(!_porChegou(i.k)) _porAplicar(i.k, true, t); });
+  try{ if(navigator.vibrate) navigator.vibrate(40); }catch(e){}
+  _porDesenharLista();
+};
+window.porLimpar = async function(){
+  if(!_por.ev || !confirm('Zerar TODAS as chegadas marcadas? Use só para um novo teste ou novo evento.')) return;
+  try{ await setDoc(doc(db,'config','confra_portaria'), { eventoId:_por.ev.id, chegadas:{} }); _por.pend = {}; _porLSSalvar({ pend:{} }); toast('✓ Chegadas zeradas.','ok'); }
+  catch(e){ toast('Não consegui zerar. Tente de novo.','warn'); }
+};
+window.porImprimir = function(){
+  if(!_por.ev){ return; }
+  const w = window.open('', '_blank'); if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
+  const marcas = {}; _por.grupos.forEach(g=>g.itens.forEach(i=>{ if(_porChegou(i.k)) marcas[i.k] = 1; }));
+  _porImprimirJanela(w, _por.ev, _por.grupos, marcas);
+};
+function _porImprimirJanela(w, ev, grupos, marcas){
+  const esc = _porEsc; let n = 0, semNome = 0, ok = 0; const linhas = [];
+  grupos.forEach(g=>g.itens.forEach((it,ix)=>{
+    n++; if(it.semNome) semNome++;
+    const m = !!marcas[it.k]; if(m) ok++;
+    linhas.push(`<tr class="${ix?'sub':'lid'}${m?' ok':''}"><td class="q"><span class="box">${m?'✔':''}</span></td><td class="n">${n}</td><td>${ix?'↳ ':''}${it.semNome?'<i>'+esc(it.nome)+'</i>':(ix?esc(it.nome):'<b>'+esc(it.nome)+'</b>')}</td><td class="t">${esc(it.tipo)}</td></tr>`);
+  }));
+  let extras = ''; for(let i=0;i<6;i++) extras += `<tr class="lid"><td class="q"><span class="box"></span></td><td class="n">+</td><td>&nbsp;</td><td class="t"></td></tr>`;
+  const dl = _confraDataLonga(ev.data), dlc = dl ? dl.charAt(0).toUpperCase()+dl.slice(1) : '';
+  w.document.open();
   w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Lista de presença — ${esc(ev.titulo)}</title><style>
-    body{font-family:Arial,sans-serif;color:#222;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#085041}p{margin:2px 0;font-size:13px}
-    table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px}th{background:#085041;color:#fff;text-align:left;padding:7px 8px}
-    td{padding:7px 8px;border-bottom:1px solid #ddd}td.n{width:34px;color:#888}td.ck{width:70px;text-align:center;font-size:18px}
-    .tot{margin-top:14px;font-size:15px;font-weight:700}tr{page-break-inside:avoid}.rod{margin-top:18px;font-size:10px;color:#999}
+    @page{size:A4;margin:12mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    body{font-family:Arial,sans-serif;color:#222;margin:0}
+    .cab{text-align:center;border-bottom:3px double #085041;padding-bottom:8px;margin-bottom:10px}
+    .cab .m{font-size:19px;font-weight:800;color:#085041;letter-spacing:.5px;margin:0}.cab .s{font-size:11px;color:#666;margin:2px 0 6px}
+    .cab .e{font-size:17px;font-weight:800;margin:0;color:#8a1c1c}.cab .d{font-size:12px;margin:3px 0 0}
+    table{width:100%;border-collapse:collapse;font-size:13px}th{background:#085041;color:#fff;text-align:left;padding:6px 8px;font-size:12px}
+    td{padding:5px 8px;border-bottom:1px solid #ddd;vertical-align:middle}td.n{width:30px;color:#999;font-size:11px}td.q{width:40px;text-align:center}td.t{color:#666;font-size:11px;width:30%}
+    .box{display:inline-block;width:22px;height:22px;border:2px solid #222;border-radius:3px;font-size:17px;line-height:20px;text-align:center;font-weight:700;color:#085041;vertical-align:middle}
+    tr.lid td{border-top:1px solid #bbb}tr.sub td{background:#fafafa}tr.ok td{background:#e8f5ee}tr{page-break-inside:avoid}
+    .ext{margin:16px 0 4px;font-weight:700;font-size:13px;color:#085041}.tot{margin-top:12px;font-size:14px;font-weight:700}
+    .rod{margin-top:14px;font-size:10px;color:#999;text-align:center}
   </style></head><body>
-    <h1>${esc(ev.titulo)} — Lista de presença</h1>
-    <p>📅 ${esc(_confraDataLonga(ev.data))}${ev.hora?` às ${esc(ev.hora)}`:''}</p>${ev.local?`<p>📍 ${esc(ev.local)}</p>`:''}
-    <table><thead><tr><th>#</th><th>Nome</th><th>Tipo</th><th style="text-align:center">Presente</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
-    <p class="tot">Total para o buffet: ${n} pessoa${n===1?'':'s'}</p>
-    <p class="rod">Ministério Extraordinário da Sagrada Comunhão Eucarística · Basílica Santuário de Nazaré · gerado pelo S.O.G.I. em ${new Date().toLocaleDateString('pt-BR')}</p>
+    <div class="cab"><p class="m">🎄 MESCE — BASÍLICA DE NAZARÉ 🎄</p><p class="s">Ministério Extraordinário da Sagrada Comunhão Eucarística</p>
+      <p class="e">${esc(ev.titulo||'Confraternização')}</p><p class="d">${esc(dlc)}${ev.hora?' às '+esc(ev.hora):''}${ev.local?' · '+esc(ev.local):''}</p></div>
+    <table><thead><tr><th style="text-align:center">Chegou</th><th>#</th><th>Nome</th><th>Quem é</th></tr></thead><tbody>${linhas.join('')}</tbody></table>
+    <p class="ext">Não consta na lista (anotar o nome e avisar a Coordenação)</p>
+    <table><tbody>${extras}</tbody></table>
+    <p class="tot">Total na lista: ${n} pessoa${n===1?'':'s'}${ok?' · já marcadas como chegadas: '+ok:''}</p>
+    <p class="rod">Gerado pelo S.O.G.I. em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</p>
     <script>window.onload=()=>window.print();<\/script></body></html>`);
   w.document.close();
   if(semNome) toast(`${semNome} acompanhante(s) ainda sem nome na lista.`,'warn');
+}
+window.confraImprimirLista = async function(){
+  if(!_confra) return;
+  const w = window.open('', '_blank');
+  if(!w){ toast('Permita pop-ups para imprimir.','warn'); return; }
+  let marcas = {};
+  try{ const d = await getDoc(doc(db,'config','confra_portaria')); const x = d.exists() ? d.data() : null; if(x && x.eventoId===_confra.id){ Object.keys(x.chegadas||{}).forEach(k=>{ if(x.chegadas[k]) marcas[k] = 1; }); } }catch(e){}
+  _porImprimirJanela(w, _confra, _porMontar(_confraResp, _confraRetirados, _confraConvidados, _confraDoacoes), marcas);
 };
 window.confraCopiarResumo = async function(){
   try{ await navigator.clipboard.writeText(confraResumoTexto()); toast('✓ Resumo copiado. É só colar no WhatsApp ou e-mail.','ok'); }
@@ -2194,9 +2349,10 @@ function _sorDesenhar(){
   } else if(!livres.length){
     centro = `<p class="sor-tit">✅ Todos os prêmios foram sorteados</p>`;
   } else if(!eleg.length){
-    centro = `<p class="sor-tit">Ninguém mais para sortear</p><p class="sor-sub">Todos os ministros confirmados já participaram.</p>`;
+    centro = `<p class="sor-tit">Ninguém mais para sortear</p><p class="sor-sub">Todos os ministros confirmados já participaram. Acompanhantes e convidados não concorrem.</p>`;
   } else {
     centro = `<p class="sor-sub">${eleg.length} ministro${eleg.length>1?'s':''} concorrendo · ${livres.length} prêmio${livres.length>1?'s':''} restante${livres.length>1?'s':''}</p>
+      <p class="sor-sub" style="font-size:13px;opacity:.85;margin-top:-6px">Concorrem somente os ministros confirmados. Acompanhantes e convidados (dos ministros ou da Coordenação) não participam.</p>
       <div class="sor-roleta" id="sor-roleta">🎁</div>
       <button type="button" class="sor-btn" id="sor-sortear" onclick="sorteioSortear()">🎲 Sortear ministro</button>`;
   }
@@ -3281,7 +3437,7 @@ async function modoConfraternizacao(eventoId, ministroId){
     ${ev.local?`<p style="font-size:17px;margin:0">📍 ${ev.local}</p>`:''}
     <div style="background:rgba(255,255,255,.14);border-radius:14px;padding:12px 14px;margin-top:14px;font-size:15px;line-height:1.5">
       <p style="margin:0 0 6px">${cortesia ? `✅ <b>Sua entrada já está garantida pela Coordenação:</b> você não paga nada.${cortAcP?` A entrada de ${cortAcP} acompanhante${cortAcP>1?'s':''} também já está garantida.`:''}${ev.valor>0?` Outros acompanhantes: <b>${_brl(ev.valor)}</b> por pessoa.`:''}` : proprio ? `💳 <b>Sua entrada: ${_brl(ev.valor)}.</b> Depois de confirmar, é só pagar pelo PIX.${cortAcP?` A entrada de ${cortAcP} acompanhante${cortAcP>1?'s':''} já está garantida.`:''}` : `✅ <b>Ministro em dia</b> (ou com poucos meses a ajustar na caixinha) <b>não paga nada</b>.${ev.valor>0?` Os <b>${_brl(ev.valor)} por pessoa</b> são só para os convidados.`:''}${cortAcP?` A entrada de ${cortAcP} acompanhante${cortAcP>1?'s':''} já está garantida.`:''}`}</p>
-      <p style="margin:0">🎁 Teremos ótimos brindes para sorteio! Venha confraternizar com a família MESCE. Esperamos você!</p>
+      <p style="margin:0">🎁 Teremos ótimos brindes para sorteio entre os ministros presentes. Acompanhantes e convidados não concorrem. Venha confraternizar com a família MESCE. Esperamos você!</p>
     </div></div>`;
 
   let status = resp ? resp.status : null, acomp = resp ? (resp.acompanhantes||0) : 0, editando = !resp;
@@ -4447,6 +4603,7 @@ let _navAtual = 'inicio'; // seção atual
 let _navVoltando = false; // evita empilhar quando está voltando
 
 window.nav = function(id, btn){
+  if(_usuarioLogado && _usuarioLogado.papel==='seguranca' && id!=='portaria') id = 'portaria';   // o perfil Segurança só enxerga a Portaria
   // Empilha a seção atual no histórico (se não for uma ação de "voltar")
   if(!_navVoltando && id !== _navAtual){
     _navHistorico.push(_navAtual);
@@ -4492,6 +4649,7 @@ window.nav = function(id, btn){
     'envio-presenca': ()=>renderEnvioLinksPresenca(),
     'envio-cart': ()=>renderEnvioCarteirinhas(),
     confra: ()=>renderConfra(),
+    portaria: ()=>renderPortaria(),
     'alerta-presenca': ()=>renderAlertaPresenca(),
     cirio: ()=>renderCirioConfig(),
     'escala-cirio': ()=>renderEscalaCirio(),
@@ -21238,6 +21396,9 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
   </div>
   <div id="confra-body"></div>
 </div>
+<div id="s-portaria" class="sec">
+  <div id="portaria-body"></div>
+</div>
 
 <div id="s-cirio" class="sec">
   <button class="btn-voltar" onclick="voltar()">‹ Voltar</button>
@@ -22013,6 +22174,7 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
     <select id="nu-papel" style="width:100%;padding:11px;border:1.5px solid #e0e0e0;border-radius:9px;font-size:14px;margin-bottom:12px;box-sizing:border-box">
       <option value="financeira">💰 Financeira (Financeiro e Confraternização)</option>
       <option value="secretaria">📋 Secretária (vê só a Secretaria)</option>
+      <option value="seguranca">🛂 Segurança (só a lista de entrada da Confraternização)</option>
       <option value="coordenador">⛪ Coordenador (vê tudo)</option>
     </select>
     <label style="font-size:11px;color:#888;font-weight:600;display:block;margin-bottom:3px">Usuário</label>
@@ -22801,6 +22963,28 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cfr-link{border:0;background:none;color:var(--verde-700);font-weight:700;font-size:14px;cursor:pointer;padding:8px 4px}
 .cfr-link:disabled{opacity:.4;cursor:default}
 .cfr-li .cf-mais{grid-column:1/-1}
+.por-topo{background:linear-gradient(135deg,#085041,#0a6e57);border-radius:16px;padding:14px 16px;color:#fff;margin:0 0 10px}
+.por-t{font-size:18px;font-weight:800;margin:0}.por-s{font-size:12px;opacity:.85;margin:3px 0 8px}
+.por-cont{font-size:16px}.por-cont b{font-size:30px;font-weight:800}
+.por-bar{height:8px;background:rgba(255,255,255,.25);border-radius:6px;overflow:hidden;margin:6px 0 6px}.por-bar i{display:block;height:100%;width:0;background:#8fe3b4;transition:width .25s}
+.por-sync{font-size:12px;margin:0;opacity:.9}.por-sync.aviso{background:#fff3cd;color:#7a5600;border-radius:8px;padding:6px 8px;opacity:1;font-weight:600}
+.por-busca{width:100%;box-sizing:border-box;min-height:52px;border:1.5px solid #cde8d8;border-radius:14px;font-size:18px;padding:0 14px;margin:0 0 10px;background:#fff}
+.por-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}
+.por-chips button{min-height:46px;border:1.5px solid #cfd8d3;border-radius:12px;background:#fff;font-size:14px;font-weight:700;color:#555;cursor:pointer}
+.por-chips button.on{background:var(--verde-700);border-color:var(--verde-700);color:#fff}.por-chips b{margin-left:4px}
+.por-acoes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.por-acoes button{min-height:44px;border:1.5px solid #cfd8d3;border-radius:12px;background:#fff;font-size:14px;font-weight:700;color:var(--verde-700);cursor:pointer}
+.por-ab{font-size:13px;font-weight:800;color:#8a8a8a;margin:14px 4px 4px;letter-spacing:1px}
+.por-g{background:#fff;border:1.5px solid #e1ebe5;border-radius:16px;margin:0 0 8px;overflow:hidden}
+.por-l{display:flex;align-items:center;gap:14px;width:100%;min-height:68px;padding:10px 14px;border:0;background:#fff;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.por-l+.por-l{border-top:1px solid #eef2f0}.por-l.sub{padding-left:30px;background:#fbfcfb}
+.por-ck{flex:0 0 38px;height:38px;border:2.5px solid #9fb3aa;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;color:#fff;background:#fff}
+.por-n{display:flex;flex-direction:column;min-width:0}.por-n b{font-size:17px;color:#1d2a25;line-height:1.25}.por-n small{font-size:13px;color:#6b7a74;margin-top:2px}
+.por-l.ok{background:#e8f6ee}.por-l.ok .por-ck{background:#0b6b43;border-color:#0b6b43}.por-l.ok .por-n b{color:#0b6b43}
+.por-l.conv .por-n small{color:#6B3FA0;font-weight:600}
+.por-todos{display:block;width:100%;min-height:44px;border:0;border-top:1px solid #eef2f0;background:#f4faf7;color:var(--verde-700);font-size:14px;font-weight:700;cursor:pointer}
+.por-adm{margin:18px 0 6px;font-size:13px;color:#777}.por-adm button{width:100%;min-height:44px;margin-top:8px;border:1.5px solid #e0b4b4;border-radius:10px;background:#fff;color:#a32d2d;font-weight:700;cursor:pointer}
+
 .cf-carregando{display:flex;flex-direction:column;align-items:center;gap:14px;padding:60px 20px;color:#557;font-weight:600}
 .cf-spin{width:34px;height:34px;border:4px solid #d8e6df;border-top-color:var(--verde-700);border-radius:50%;animation:cfspin .9s linear infinite}
 @keyframes cfspin{to{transform:rotate(360deg)}}
@@ -22904,12 +23088,13 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
    {id:'financeiro',t:'Financeiro',i:'wallet'},
    {id:'secretaria',t:'Secretaria',i:'file'},
    {id:'confra',t:'Confraternização',i:'star'},
+   {id:'portaria',t:'Portaria (lista de entrada)',i:'ok'},
    {g:'Administração'},
    {id:'mais',t:'Acessos e configurações',i:'gear'},
    {a:'fazerLogout',t:'Sair',i:'out'}
   ];
-  var TITULOS={inicio:'Início',escala:'Montar escala',presenca:'Presença',relatorios:'Relatórios',responsaveis:'Responsáveis',ministros:'Ministros',mais:'Configurações',finalizadas:'Escalas finalizadas',transmissao:'Transmitir escalas',eventos:'Eventos especiais','evento-detalhe':'Evento especial',plantao:'Plantonistas',ausencias:'Ausências',financeiro:'Financeiro',secretaria:'Secretaria',confra:'Confraternização','tel-rapido':'Telefones rápidos','envio-presenca':'Links de presença','envio-cart':'Carteirinhas','alerta-presenca':'Radar de presença',cirio:'Grade do Círio','escala-cirio':'Escala do Círio'};
-  var _permitidas='todas', _atual='inicio', _badges={};
+  var TITULOS={portaria:'Portaria',inicio:'Início',escala:'Montar escala',presenca:'Presença',relatorios:'Relatórios',responsaveis:'Responsáveis',ministros:'Ministros',mais:'Configurações',finalizadas:'Escalas finalizadas',transmissao:'Transmitir escalas',eventos:'Eventos especiais','evento-detalhe':'Evento especial',plantao:'Plantonistas',ausencias:'Ausências',financeiro:'Financeiro',secretaria:'Secretaria',confra:'Confraternização','tel-rapido':'Telefones rápidos','envio-presenca':'Links de presença','envio-cart':'Carteirinhas','alerta-presenca':'Radar de presença',cirio:'Grade do Círio','escala-cirio':'Escala do Círio'};
+  var _permitidas='todas', _atual='inicio', _badges={}, _papelShell='';
   function svg(k){return '<svg viewBox="0 0 24 24">'+(ICO[k]||ICO.list)+'</svg>';}
   function desenhar(){
     var nav=document.getElementById('dr-nav'); if(!nav) return;
@@ -22918,7 +23103,7 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
     MENU.forEach(function(it){
       if(it.g){ fechaGrupo(); grupoAberto=it.g; return; }
       if(_permitidas!=='todas'){
-        var ok = it.id==='inicio' || (it.id && _permitidas.indexOf(it.id)>=0) || it.a==='fazerLogout';
+        var ok = (it.id==='inicio' && _papelShell!=='seguranca') || (it.id && _permitidas.indexOf(it.id)>=0) || it.a==='fazerLogout';
         if(!ok) return;
       }
       var ativo = it.id && ((it.sec||[it.id]).indexOf(_atual)>=0);
@@ -22957,7 +23142,7 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
   };
   window._shellBadge=function(id,n){ _badges[id]=n||0; desenhar(); };
   window._shellPermissoes=function(papel,secoes,versao){
-    _permitidas=secoes; desenhar();
+    _papelShell=papel; _permitidas=secoes; desenhar();
     var f=document.getElementById('dr-foot'); if(f) f.innerHTML='S.O.G.I. v'+versao+' · Coordenação MESCE<br><span style="opacity:.7">© 2026 Mauricio Bitar de Mesquita</span>';
   };
   document.addEventListener('keydown',function(e){ if(e.key==='Escape') fecharMenu(); });
