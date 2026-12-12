@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.43.0';
+const APP_VERSAO = '21.44.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -16572,8 +16572,8 @@ async function modoPresencaResponsavel(codigo){
     // Sábado 12h e 17h) — guardadas à parte da escala normal. Sem isso, o responsável nunca
     // conseguia marcar a presença de quem serviu só no reforço.
     const REFORCOS_DO_HORARIO = {
-      '12:00h': [{id:'sab12', label:'Sábado 12h'}],
-      '18:00h': [{id:'qui18', label:'Quinta 18h'}, {id:'sab17', label:'Sábado 17h'}]
+      '12:00h': [{id:'sab12', label:'Sábado 12h', dia:'Sábado'}],
+      '18:00h': [{id:'qui18', label:'Quinta 18h', dia:'Quinta'}, {id:'sab17', label:'Sábado 17h', dia:'Sábado'}]
     };
     const reforcoNomesJaVistos = new Set(escaladosObjs.map(m=>m.nome));
     if(tipo==='sem' && REFORCOS_DO_HORARIO[horario]){
@@ -16585,7 +16585,7 @@ async function modoPresencaResponsavel(codigo){
           listaRef.forEach(nome=>{
             if(reforcoNomesJaVistos.has(nome)) return; // evita duplicar quem já está na escala normal
             const obj = porNome[nome];
-            if(obj){ escaladosObjs.push({...obj, ehReforco:true, reforcoLabel:refInfo.label}); reforcoNomesJaVistos.add(nome); }
+            if(obj){ escaladosObjs.push({...obj, ehReforco:true, reforcoLabel:refInfo.label, reforcoDia:refInfo.dia}); reforcoNomesJaVistos.add(nome); }
           });
         }catch(e){}
       }
@@ -16765,6 +16765,11 @@ window.toggleDataPresenca = async function(i){
   renderCorpoDataPresenca(i, docId, jaSalvo);
 };
 
+// Escalados de uma data: o reforço fixo (Quinta 18h, Sábado 12h/17h) só aparece no dia da semana dele.
+function _prEscaladosDaData(ctx, dt){
+  const lab = (dt && dt.label) || '';
+  return ctx.escaladosObjs.filter(m=>!(m.ehReforco && m.reforcoDia) || lab.startsWith(m.reforcoDia));
+}
 // Quem está registrando (e está escalado nesta missa) já entra como PRESENTE, sem precisar tocar no próprio nome.
 // Só vale para missa que já começou, e nunca mexe em quem já tem P/F/S/J marcado.
 async function _autoMarcarRegistrante(i, docId, jaSalvo){
@@ -16776,7 +16781,7 @@ async function _autoMarcarRegistrante(i, docId, jaSalvo){
     const hoje = new Date(), hojeISO = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}-${String(hoje.getDate()).padStart(2,'0')}`;
     if(iso > hojeISO) return jaSalvo;   // missa de dia futuro: não marca
     const alvo = normalizarBusca(registrante);
-    const eu = [...ctx.escaladosObjs, ...(ctx.reforcosEsp||[]).flatMap(r=>r.objs)].find(m=>normalizarBusca(m.nome)===alvo);
+    const eu = [..._prEscaladosDaData(ctx, dt), ...(ctx.reforcosEsp||[]).flatMap(r=>r.objs)].find(m=>normalizarBusca(m.nome)===alvo);
     if(!eu || (jaSalvo[eu.id] && jaSalvo[eu.id].status)) return jaSalvo;
     const ok = await _salvarPresencaResponsavel(docId, eu.id, 'P', registrante);
     if(ok){ jaSalvo = { ...jaSalvo, [eu.id]: { status:'P', justificativa:'', registradoPor:registrante, registradoEm:Date.now() } }; }
@@ -16852,7 +16857,7 @@ window.confirmarPresencaResponsavel = async function(i){
 function _prListaDe(i, registrosSalvos){
   const ctx = _presRespCtx;
   const dtAtual = ctx.datas[i] || {};
-  const base = [...ctx.escaladosObjs];
+  const base = [..._prEscaladosDaData(ctx, dtAtual)];
   (ctx.reforcosEsp||[]).forEach(r=>{
     const vale = r.item.modo==='auto' ? (dtAtual.label||'').startsWith(r.item.diaSemana) : isoParaDDMM(r.item.data)===dtAtual.data;
     if(!vale) return;
@@ -16896,7 +16901,7 @@ function renderCorpoDataPresenca(i, docId, registrosSalvos){
 
   // Reforços cadastrados que valem NESTA data (manual = só a data dele; automático = todo dia da semana igual)
   const dtAtual = ctx.datas[i] || {};
-  const baseEscalados = [...ctx.escaladosObjs];
+  const baseEscalados = [..._prEscaladosDaData(ctx, dtAtual)];
   (ctx.reforcosEsp||[]).forEach(r=>{
     const vale = r.item.modo==='auto' ? (dtAtual.label||'').startsWith(r.item.diaSemana) : isoParaDDMM(r.item.data)===dtAtual.data;
     if(!vale) return;
@@ -16985,7 +16990,7 @@ window.buscarReforcoExtra = function(inp, i){
   if(!ac) return;
   if(v.length<2){ ac.style.display='none'; return; }
   const ctx = _presRespCtx;
-  const jaNaLista = new Set(ctx.escaladosObjs.map(m=>m.nome));
+  const jaNaLista = new Set(_prEscaladosDaData(ctx, ctx.datas[i]).map(m=>m.nome));
   const ms = ctx.todosMinistros.filter(m=>normalizarBusca(m.nome).includes(v) && !jaNaLista.has(m.nome)).slice(0,8);
   if(!ms.length){ ac.style.display='none'; return; }
   ac.style.display='block';
