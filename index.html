@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.49.0';
+const APP_VERSAO = '21.51.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9030,14 +9030,6 @@ function _excMkDe(iso){ return _MESES_KEY_INIT[parseInt(iso.slice(5,7))-1] + iso
 async function _excEquipeDe(iso, hora){
   const e = _excDe(iso); if(!e) return null;
   const c = e.equipes && e.equipes[hora];
-  if(c && c.transferidaDe){   // missa transferida de outro horário: acompanha a equipe do horário original (escala atual); se não achar, usa a cópia salva
-    try{
-      const [aa,mm,dd] = iso.split('-');
-      const esc = await _buscarEscalaDoDiaBase({ iso, diaSemana:_diaDaIso(iso), data:`${dd}/${mm}` });
-      const g = esc && esc[c.transferidaDe];
-      if(g && (g.ministros||[]).length && g.responsavel) return { ministros:[...g.ministros], responsavel:g.responsavel, transferidaDe:c.transferidaDe };
-    }catch(er){}
-  }
   if(c && (c.ministros||[]).length) return c;
   if(e.modelo==='domingo' && MISSAS_DOM.includes(hora)){
     try{ const d = await _lerEscalaDocRaw('escala_dom_'+_excMkDe(iso)); const g = d && d[hora]; if(g && (g.ministros||[]).length) return { ministros:[...g.ministros], responsavel:g.responsavel||'' }; }catch(er){}
@@ -9056,6 +9048,14 @@ function _missaAcontecePorDia(ddmm, dia, hora){
   const suf = `-${mm}-${dd}`;
   for(const k of Object.keys(_EXC.lista)){ if(k.endsWith(suf) && _diaDaIso(k)===dia) return _missaPadrao(k, hora, dia); }
   return true;
+}
+// Missa que mudou de horário mantendo a mesma equipe e o mesmo link (ex.: 18:00h -> 20:00h em 31/12)
+function _horaReal(iso, hora){ const e = _excDe(iso); return (e && e.transferencias && e.transferencias[hora]) || hora; }
+function _transfPorDia(ddmm, dia, hora){
+  const [dd,mm] = String(ddmm||'').split('/'); if(!dd||!mm) return null;
+  const suf = `-${mm}-${dd}`;
+  for(const k of Object.keys(_EXC.lista)){ if(k.endsWith(suf) && _diaDaIso(k)===dia){ const t = _EXC.lista[k].transferencias; return (t && t[hora]) || null; } }
+  return null;
 }
 function _ddHoje(){ const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`; }
 function _ddBR(iso){ const [a,m,d] = iso.split('-'); return `${d}/${m}/${a}`; }
@@ -9083,7 +9083,7 @@ window.renderDatasDif = async function(){
     cards += `<div class="dd-c${passou?' passou':''}">
       <div class="dd-h"><b>${dia} · ${_ddBR(iso)}</b>${passou?'<span>já passou</span>':''}</div>
       <p class="dd-md">${dom?'📖 Preceito dominical · equipes da escala de domingo':'📅 Dia normal com ajustes'}</p>
-      <p class="dd-hs">${(e.horarios||[]).map(h=>`<i${(dom||!base.includes(h))?' class="ex"':''}>${h}</i>`).join('')}</p>
+      <p class="dd-hs">${(e.horarios||[]).map(h=>`<i${(dom||!base.includes(h))?' class="ex"':''}>${h}${e.transferencias&&e.transferencias[h]?' → '+e.transferencias[h]:''}</i>`).join('')}</p>
       ${e.motivo?`<p class="dd-m">${esc(e.motivo)}</p>`:''}
       ${semEq.length?`<p class="dd-av">⚠️ Falta definir a equipe e o responsável de: ${semEq.join(', ')}</p>`:''}
       <div class="dd-bt"><button type="button" onclick="ddAbrir('${iso}')">✏️ Editar</button><button type="button" onclick="ddExcluir('${iso}')">🗑️ Remover</button></div>
@@ -9106,41 +9106,35 @@ async function _ddCarregarDom(){
 }
 window.ddAbrir = async function(iso){
   const e = iso ? _excDe(iso) : null;
-  _dd = { iso, editando:!!e, modelo:(e&&e.modelo)||'domingo', motivo:(e&&e.motivo)||'', sel:new Set(e?(e.horarios||[]):[]), extras:[], equipes:JSON.parse(JSON.stringify((e&&e.equipes)||{})), dom:{} };
+  _dd = { iso, editando:!!e, transf:Object.assign({}, (e&&e.transferencias)||{}), modelo:(e&&e.modelo)||'domingo', motivo:(e&&e.motivo)||'', sel:new Set(e?(e.horarios||[]):[]), extras:[], equipes:JSON.parse(JSON.stringify((e&&e.equipes)||{})), dom:{} };
   if(e){ const base = _ddBaseAtual(); _dd.extras = (e.horarios||[]).filter(h=>!base.includes(h)); }
   else if(iso && _dd.modelo==='semana') _dd.sel = new Set(_horasBaseDia(_diaDaIso(iso)));
   await _ddCarregarDom(); ddDesenhar();
 };
 window.ddData = async function(v){
-  if(!v) return; _dd.iso = v; _dd.extras = [];
+  if(!v) return; _dd.iso = v; _dd.extras = []; _dd.transf = {};
   _dd.sel = new Set(_dd.modelo==='semana' ? _horasBaseDia(_diaDaIso(v)) : []);
   await _ddCarregarDom(); ddDesenhar();
 };
 window.ddModelo = function(m){
-  if(_dd.modelo===m) return; _dd.modelo = m; _dd.extras = [];
+  if(_dd.modelo===m) return; _dd.modelo = m; _dd.extras = []; _dd.transf = {};
   _dd.sel = new Set(m==='semana' && _dd.iso ? _horasBaseDia(_diaDaIso(_dd.iso)) : []);
   ddDesenhar();
 };
-window.ddAlt = function(h){ if(_dd.sel.has(h)) _dd.sel.delete(h); else _dd.sel.add(h); ddTransferir().then(()=>ddDesenhar()); };
-// Missa transferida: se um horário da semana foi desmarcado e um horário novo foi adicionado, a equipe do horário original passa para o novo
-async function ddTransferir(){
-  if(!_dd || _dd.modelo!=='semana' || !_dd.iso) return;
-  const base = _ddBaseAtual(), removidos = base.filter(h=>!_dd.sel.has(h));
-  const novos = _dd.extras.filter(h=>_dd.sel.has(h) && !(_dd.equipes[h] && (_dd.equipes[h].ministros||[]).length));
-  if(removidos.length!==1 || novos.length!==1) return;
-  try{
-    const [aa,mm,dd] = _dd.iso.split('-');
-    const esc = await _buscarEscalaDoDiaBase({ iso:_dd.iso, diaSemana:_diaDaIso(_dd.iso), data:`${dd}/${mm}` });
-    const g = esc && esc[removidos[0]];
-    if(g && (g.ministros||[]).length && g.responsavel) _dd.equipes[novos[0]] = { ministros:[...g.ministros], responsavel:g.responsavel, transferidaDe:removidos[0] };
-    else toast(`Defina a equipe das ${novos[0]}: a escala das ${removidos[0]} deste dia ainda não está montada.`,'warn');
-  }catch(er){}
-}
+window.ddAlt = function(h){ if(_dd.sel.has(h)){ _dd.sel.delete(h); delete _dd.transf[h]; } else _dd.sel.add(h); ddDesenhar(); };
+window.ddTransfDe = function(h){ _dd._tdo = h; };
+window.ddTransfAdd = function(){
+  const o = document.getElementById('dd-tr-de')?.value, v = document.getElementById('dd-tr-para')?.value;
+  if(!o || !v){ toast('Escolha a missa e o novo horário.','warn'); return; }
+  const novo = v+'h'; if(novo===o){ toast('O novo horário é igual ao atual.','warn'); return; }
+  _dd.transf[o] = novo; ddDesenhar();
+};
+window.ddTransfRem = function(o){ delete _dd.transf[o]; ddDesenhar(); };
 window.ddAddHora = function(){
   const v = document.getElementById('dd-novo-h')?.value; if(!v){ toast('Escolha o horário.','warn'); return; }
   const h = v+'h', base = _ddBaseAtual();
   if(!base.includes(h) && !_dd.extras.includes(h)) _dd.extras.push(h);
-  _dd.sel.add(h); ddTransferir().then(()=>ddDesenhar());
+  _dd.sel.add(h); ddDesenhar();
 };
 window.ddRemExtra = function(h){ _dd.extras = _dd.extras.filter(x=>x!==h); _dd.sel.delete(h); delete _dd.equipes[h]; ddDesenhar(); };
 window.ddEquipeLimpar = function(h){ delete _dd.equipes[h]; ddDesenhar(); };
@@ -9160,7 +9154,7 @@ function ddDesenhar(){
     const gc = (c && (c.ministros||[]).length) ? c : null, gp = (padrao && (padrao.ministros||[]).length) ? padrao : null;
     const g = gc || gp, ok = !!(g && g.responsavel);
     const txt = g ? `${g.ministros.length} ministro(s) · Resp.: ${_porEsc(g.responsavel||'—')}` : (dom && MISSAS_DOM.includes(h) ? 'Escala dominical ainda sem equipe neste horário' : 'Equipe ainda não definida');
-    const origem = gc ? (gc.transferidaDe ? `Missa transferida das ${gc.transferidaDe} · mesma equipe` : 'Equipe própria deste dia') : (gp ? 'Escala dominical' : '');
+    const origem = gc ? 'Equipe própria deste dia' : (gp ? 'Escala dominical' : '');
     return `<div class="dd-eq${ok?' ok':''}"><div><b>${h}</b><small>${origem?origem+' · ':''}${txt}</small></div><div class="dd-eqb"><button type="button" onclick="ddEquipe('${h}')">${gc?'Alterar':(gp?'Trocar equipe':'Definir equipe')}</button>${gc&&gp?`<button type="button" class="sec" onclick="ddEquipeLimpar('${h}')">Usar escala dominical</button>`:''}</div></div>`;
   }).join('');
   el.innerHTML = `<div class="modal-box">
@@ -9173,6 +9167,11 @@ function ddDesenhar(){
       <label class="dd-l">Missas que acontecem neste dia</label>
       <p class="dd-ds">${dom?'Toque nos horários que o clero definiu.':'Toque para desmarcar o horário que não vai ter missa.'}</p>
       <div class="dd-chips">${base.map(chip).join('')}${_dd.extras.slice().sort().map(h=>`<span class="dd-ex">${chip(h)}<button type="button" onclick="ddRemExtra('${h}')" aria-label="Remover horário">✕</button></span>`).join('')}</div>
+      ${(()=>{ const cand = [...(_dd.sel)].sort().filter(h=>!_dd.transf[h]); const tr = Object.keys(_dd.transf).sort();
+        return `<label class="dd-l">🔁 Missa mudou de horário (mesma equipe)</label>
+        <p class="dd-ds">A missa continua com a mesma equipe e o mesmo link. Só aparece o novo horário.</p>
+        ${tr.map(o=>`<div class="dd-eq ok"><div><b>${o} → ${_dd.transf[o]}</b><small>Mesma equipe, mesmo link de presença</small></div><div class="dd-eqb"><button type="button" class="sec" onclick="ddTransfRem('${o}')">Desfazer</button></div></div>`).join('')}
+        ${cand.length?`<div class="dd-add" style="flex-wrap:wrap"><select id="dd-tr-de" class="dd-in" style="flex:1;min-width:110px">${cand.map(h=>`<option value="${h}">Das ${h}</option>`).join('')}</select><input id="dd-tr-para" type="time" class="dd-in" style="flex:1;min-width:110px"><button type="button" onclick="ddTransfAdd()">Passar</button></div>`:''}`; })()}
       <label class="dd-l">Adicionar outro horário</label>
       <div class="dd-add"><input id="dd-novo-h" type="time" class="dd-in"><button type="button" onclick="ddAddHora()">＋ Adicionar</button></div>
       ${linhasEq?`<label class="dd-l">Equipe de cada missa</label>${linhasEq}`:''}
@@ -9189,9 +9188,10 @@ window.ddSalvar = async function(){
   const horarios = [..._dd.sel].sort();
   if(!horarios.length){ toast('Marque pelo menos um horário que acontece. Se não houve nenhuma missa, use "Missa não realizada" no Radar.','warn'); return; }
   const antigo = _excDe(_dd.iso), equipes = {};
-  horarios.forEach(h=>{ const g = _dd.equipes[h]; if(g && (g.ministros||[]).length) equipes[h] = { ministros:g.ministros, responsavel:g.responsavel||'', ...(g.transferidaDe?{transferidaDe:g.transferidaDe}:{}) }; });
+  horarios.forEach(h=>{ const g = _dd.equipes[h]; if(g && (g.ministros||[]).length) equipes[h] = { ministros:g.ministros, responsavel:g.responsavel||'' }; });
   Object.keys((antigo&&antigo.equipes)||{}).forEach(h=>{ if(!equipes[h]) equipes[h] = null; });
-  const reg = { modelo:_dd.modelo, horarios, motivo:(_dd.motivo||'').trim(), equipes, por:(_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em:Date.now() };
+  const transferencias = {}; Object.keys(_dd.transf||{}).forEach(o=>{ if(_dd.sel.has(o) && _dd.transf[o] && _dd.transf[o]!==o) transferencias[o] = _dd.transf[o]; });
+  const reg = { modelo:_dd.modelo, horarios, transferencias, motivo:(_dd.motivo||'').trim(), equipes, por:(_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em:Date.now() };
   try{
     await setDoc(doc(db,'config','datas_excecao'), { lista:{ [_dd.iso]:reg } }, { merge:true });
     _EXC.lista[_dd.iso] = { ...reg, equipes:Object.fromEntries(Object.entries(equipes).filter(([k,v])=>v)) }; _EXC.t = Date.now();
@@ -9727,6 +9727,7 @@ const DATA_CORTE_REUNIAO_ADORACAO_STR = '2026-09-02';
 // RADAR DE PRESENÇA (v20.91.0): olha SEMPRE o mês real de hoje e o mês anterior — não depende do mês que o
 // coordenador está montando na Escala (antes, ao trabalhar no mês seguinte, o alerta das missas já realizadas sumia).
 // Não mexe no calendário da tela (usa as datas salvas na nuvem de cada mês).
+let _radarUlt = null;   // último resultado do Radar (mostrado na hora ao abrir a tela)
 async function calcularAlertaPresenca(){
   const agora = new Date();
   const mk = d => MESES_KEY[d.getMonth()] + d.getFullYear();
@@ -9736,15 +9737,17 @@ async function calcularAlertaPresenca(){
   await _excGarantir(true);
   const _vistos = new Set();
   let canceladasMap = {};
-  try{ const dc = await getDoc(doc(db,'config','missas_canceladas')); canceladasMap = dc.exists() ? (dc.data().lista||{}) : {}; }catch(e){}
+  const _pend = [];   // leituras de presença rodam todas ao mesmo tempo (antes era uma por uma)
+  const _pCanc = getDoc(doc(db,'config','missas_canceladas')).then(dc=>{ canceladasMap = dc.exists() ? (dc.data().lista||{}) : {}; }).catch(()=>{});
+  await _pCanc;
 
-  for(const mesKey of meses){
+  await Promise.all(meses.map(async (mesKey)=>{
     const mMes = mesKey.match(/^([a-z]{3})(\d{4})$/);
     const mesIdx = MESES_KEY.indexOf(mMes[1]);
     const ano = parseInt(mMes[2]);
     delete _ondeDatasCache[mesKey];
     let D = null; try{ D = await _ondeDatasMes(mesKey); }catch(e){}
-    if(!D) continue;
+    if(!D) return;
 
     const anoDe = mm => (mesIdx===11 && mm===1) ? ano+1 : ((mesIdx===0 && mm===12) ? ano-1 : ano);
     const dataHoraMissa = (ddmm, hora)=>{
@@ -9758,7 +9761,8 @@ async function calcularAlertaPresenca(){
     };
     const avaliar = async (tipo, ddmm, hora, grupo, semanaLabel)=>{
       if(!grupo || !(grupo.ministros||[]).length) return;
-      const dataHora = dataHoraMissa(ddmm, hora);
+      const horaReal = _horaReal(paraISO(ddmm), hora);   // missa transferida: vale o horário novo para saber se já aconteceu
+      const dataHora = dataHoraMissa(ddmm, horaReal);
       if(dataHora > agora) return; // ainda não aconteceu — não avalia
       const corteDoTipo = tipo==='dom' ? DATA_INICIO_ALERTA_DOMINICAL : DATA_INICIO_ALERTA_SEMANAL;
       if(dataHora < corteDoTipo) return; // antes desse tipo de escala começar a valer — nunca alerta
@@ -9766,17 +9770,19 @@ async function calcularAlertaPresenca(){
       const dataISO = paraISO(ddmm);
       if(canceladasMap[chavePresenca(dataISO, hora)]) return;   // missa não realizada: sem cobrança
       if(_vistos.has(dataISO+hora)) return; _vistos.add(dataISO+hora);
-      let registros = {};
-      try{ const d = await getDoc(doc(db,'presencas', chavePresenca(dataISO, hora))); registros = d.exists()?(d.data().registros||{}):{}; }catch(e){}
-      const totalMarcados = Object.values(registros).filter(r=>r?.status).length;
-      if(totalMarcados >= totalEscalados) return; // completo, sem alerta
-      const respObj = buscarMinistroPorNome(grupo.responsavel);
-      resultados.push({
-        tipo, hora, ddmm, dataISO, semanaLabel,
-        responsavel: grupo.responsavel || '(sem responsável definido)',
-        respTel: respObj?.tel || '',
-        totalEscalados, totalMarcados
-      });
+      _pend.push((async()=>{
+        let registros = {};
+        try{ const d = await getDoc(doc(db,'presencas', chavePresenca(dataISO, hora))); registros = d.exists()?(d.data().registros||{}):{}; }catch(e){}
+        const totalMarcados = Object.values(registros).filter(r=>r?.status).length;
+        if(totalMarcados >= totalEscalados) return; // completo, sem alerta
+        const respObj = buscarMinistroPorNome(grupo.responsavel);
+        resultados.push({
+          tipo, hora, horaReal, ddmm, dataISO, semanaLabel,
+          responsavel: grupo.responsavel || '(sem responsável definido)',
+          respTel: respObj?.tel || '',
+          totalEscalados, totalMarcados
+        });
+      })());
     };
 
     // DOMINICAL
@@ -9799,13 +9805,15 @@ async function calcularAlertaPresenca(){
         }
       }
     }
-  }
+  }));
+  await Promise.all(_pend);
 
   resultados.sort((a,b)=> (a.dataISO+a.hora).localeCompare(b.dataISO+b.hora));
   const naoPreenchido = resultados.filter(r=>r.totalMarcados===0);
   const parcial = resultados.filter(r=>r.totalMarcados>0);
   const canceladas = Object.keys(canceladasMap).filter(k=>canceladasMap[k]).map(k=>Object.assign({ chave:k }, canceladasMap[k])).sort((a,b)=>String(a.dataISO||'').localeCompare(String(b.dataISO||'')));
-  return { naoPreenchido, parcial, canceladas };
+  _radarUlt = { naoPreenchido, parcial, canceladas };
+  return _radarUlt;
 }
 
 // ===== RADAR LIGADO O TEMPO TODO (v20.91.0) =====
@@ -17027,7 +17035,8 @@ function renderDatasPresencaResponsavel(){
   // mas no Sábado a missa é celebrada de verdade às 17h — sem isso, o responsável marcava
   // presença achando que a missa era 18h, quando na real ela já tinha acontecido às 17h.
   cont.innerHTML = ctx.datas.map((dt,i)=>{
-    const horaReal = (ctx.horario==='18:00h' && (dt.label||'').startsWith('Sábado'))
+    const _trH = _transfPorDia(dt.data, (dt.label||'').split(' ')[0], ctx.horario);
+    const horaReal = _trH ? ` <span style="font-size:11px;color:#BA7517;font-weight:700">(missa transferida para as ${_trH})</span>` : (ctx.horario==='18:00h' && (dt.label||'').startsWith('Sábado'))
       ? ' <span style="font-size:11px;color:#BA7517;font-weight:700">(missa é às 17h, não 18h)</span>' : '';
     const _cc = _prCancDe(dt, ctx.horario);
     if(_cc) return `<div class="card" style="margin-bottom:10px;background:#f4f4f2;border:1.5px dashed #bbb">
@@ -17610,7 +17619,16 @@ window.diagnosticarPresenca = async function(tipo, dataISO, hora, semanaNum){
   }
 };
 
-window.cancelarMissaRadar = function(tipo, dataISO, hora, ddmm, tipoLabel){
+window._radSel = new Set(); window._radItens = {};
+window.radSel = function(k, on){
+  if(on) window._radSel.add(k); else window._radSel.delete(k);
+  const n = window._radSel.size, b = document.getElementById('rad-barra');
+  if(b){ b.style.display = n ? 'flex' : 'none'; const t = document.getElementById('rad-barra-n'); if(t) t.textContent = n===1 ? '1 missa marcada' : n+' missas marcadas'; }
+};
+window.radLimparSel = function(){ window._radSel = new Set(); document.querySelectorAll('.rad-ck').forEach(x=>x.checked=false); radSel('',false); };
+window.radLote = function(){
+  const itens = [...window._radSel].map(k=>window._radItens[k]).filter(Boolean);
+  if(!itens.length) return;
   const ex = document.getElementById('modal-missa-canc'); if(ex) ex.remove();
   const el = document.createElement('div');
   el.id = 'modal-missa-canc'; el.className = 'modal-bg'; el.style.display = 'flex';
@@ -17618,41 +17636,65 @@ window.cancelarMissaRadar = function(tipo, dataISO, hora, ddmm, tipoLabel){
   const motivos = ['Feriado: não houve missa neste horário','Horário da missa foi alterado','Missa cancelada pela Basílica'];
   el.innerHTML = `<div class="modal-box">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><p style="font-size:17px;font-weight:800;margin:0">🚫 Missa não realizada</p><button onclick="document.getElementById('modal-missa-canc').remove()" style="border:none;background:none;font-size:26px;cursor:pointer;color:#aaa" aria-label="Fechar">×</button></div>
-    <p style="margin:0 0 12px;font-size:14px;font-weight:700">${hora} · ${tipoLabel} · ${ddmm}</p>
-    <p style="margin:0 0 10px;font-size:13px;color:#555;line-height:1.45">Esta missa deixa de ser cobrada na presença. Você pode desfazer quando quiser.</p>
+    <div style="margin:0 0 10px;max-height:150px;overflow:auto;background:#f6f7f6;border-radius:10px;padding:8px 12px">${itens.map(i=>`<p style="margin:3px 0;font-size:13.5px;font-weight:700">${i.r.hora} · ${i.tipoLabel} · ${i.r.ddmm}</p>`).join('')}</div>
+    <p style="margin:0 0 10px;font-size:13px;color:#555;line-height:1.45">Estas missas deixam de ser cobradas na presença. Você pode desfazer quando quiser.</p>
     <label style="display:block;font-size:13px;font-weight:700;color:#5b6b65;margin:0 0 6px">Motivo</label>
     <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">${motivos.map(m=>`<button type="button" onclick="document.getElementById('mc-motivo').value=this.innerText" style="min-height:42px;border:1.5px solid #cfd8d3;border-radius:10px;background:#fff;font-size:13.5px;font-weight:600;color:#085041;text-align:left;padding:0 12px;cursor:pointer">${m}</button>`).join('')}</div>
     <input id="mc-motivo" type="text" maxlength="120" placeholder="Ou escreva o motivo" style="width:100%;box-sizing:border-box;min-height:48px;border:1.5px solid #cde8d8;border-radius:12px;font-size:15px;padding:0 12px;margin:0 0 12px">
-    <button type="button" onclick="confirmarMissaCancelada('${tipo}','${dataISO}','${hora}','${ddmm}','${tipoLabel}')" style="width:100%;min-height:50px;border:none;border-radius:12px;background:#0A6E58;color:#fff;font-size:16px;font-weight:800;cursor:pointer">✓ Confirmar: missa não realizada</button>
+    <button type="button" id="mc-ok" onclick="radConfirmarLote()" style="width:100%;min-height:50px;border:none;border-radius:12px;background:#0A6E58;color:#fff;font-size:16px;font-weight:800;cursor:pointer">✓ Confirmar: ${itens.length===1?'missa não realizada':itens.length+' missas não realizadas'}</button>
   </div>`;
   document.body.appendChild(el);
 };
-window.confirmarMissaCancelada = async function(tipo, dataISO, hora, ddmm, tipoLabel){
+window.radConfirmarLote = async function(){
   const motivo = (document.getElementById('mc-motivo')?.value||'').trim();
   if(!motivo){ toast('Informe o motivo para continuar.','warn'); return; }
-  const chave = chavePresenca(dataISO, hora);
+  const itens = [...window._radSel].map(k=>({k, i:window._radItens[k]})).filter(x=>x.i);
+  if(!itens.length) return;
+  const btn = document.getElementById('mc-ok'); if(btn){ btn.disabled = true; btn.textContent = 'Salvando...'; }
+  const lista = {}, por = (_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em = Date.now();
+  itens.forEach(({k,i})=>{ lista[k] = { tipo:i.r.tipo, dataISO:i.r.dataISO, hora:i.r.hora, ddmm:i.r.ddmm, rotulo:`${i.r.hora} — ${i.tipoLabel} — ${i.r.ddmm}`, motivo, por, em }; });
   try{
-    await setDoc(doc(db,'config','missas_canceladas'), { lista:{ [chave]:{ tipo, dataISO, hora, ddmm, rotulo:`${hora} — ${tipoLabel} — ${ddmm}`, motivo, por:(_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em:Date.now() } } }, { merge:true });
+    await setDoc(doc(db,'config','missas_canceladas'), { lista }, { merge:true });
+    // atualiza a tela na hora, sem reler nada
+    const R = _radarUlt;
+    if(R){
+      const sai = r=>!!lista[chavePresenca(r.dataISO, r.hora)];
+      R.naoPreenchido = R.naoPreenchido.filter(r=>!sai(r)); R.parcial = R.parcial.filter(r=>!sai(r));
+      R.canceladas = R.canceladas.concat(Object.keys(lista).map(k=>Object.assign({ chave:k }, lista[k]))).sort((a,b)=>String(a.dataISO||'').localeCompare(String(b.dataISO||'')));
+      try{ if(window._shellBadge) window._shellBadge('alerta-presenca', R.naoPreenchido.length + R.parcial.length); }catch(e){}
+    }
     document.getElementById('modal-missa-canc')?.remove();
-    toast('✓ Missa tirada da cobrança de presença.','ok');
-    renderAlertaPresenca(); _radarAtualizar();
-  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+    toast(itens.length===1 ? '✓ Missa tirada da cobrança de presença.' : `✓ ${itens.length} missas tiradas da cobrança de presença.`,'ok');
+    renderAlertaPresenca(false, true);
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); if(btn){ btn.disabled = false; btn.textContent = '✓ Confirmar'; } }
 };
 window.restaurarMissaRadar = async function(chave){
   try{
     await setDoc(doc(db,'config','missas_canceladas'), { lista:{ [chave]:null } }, { merge:true });
     toast('✓ Missa voltou para a cobrança de presença.','ok');
-    renderAlertaPresenca(); _radarAtualizar();
+    renderAlertaPresenca(true);
   }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
 };
 
-window.renderAlertaPresenca = async function(){
+const _sigRad = R=>R ? [R.naoPreenchido,R.parcial].map(a=>a.map(r=>r.dataISO+r.hora+r.totalMarcados).join(',')).join('|')+'|'+R.canceladas.map(c=>c.chave).join(',') : '';
+window.renderAlertaPresenca = async function(forcar, semSegundoPlano){
   const cont = document.getElementById('alerta-presenca-body');
   if(!cont) return;
-  cont.innerHTML = '<p style="font-size:12px;color:#888;text-align:center;padding:20px">Verificando missas já realizadas...</p>';
+  window._radSel = new Set(); window._radItens = {};
   try{
     const mesKey = getMesAtual();
-    const { naoPreenchido, parcial, canceladas } = await calcularAlertaPresenca();
+    let res;
+    if(_radarUlt && !forcar){
+      res = _radarUlt;   // mostra na hora o último resultado e confere em segundo plano
+      if(!semSegundoPlano){
+        const antes = _sigRad(res);
+        calcularAlertaPresenca().then(novo=>{ if(document.getElementById('alerta-presenca-body') && !window._radSel.size && _sigRad(novo)!==antes) renderAlertaPresenca(false, true); }).catch(()=>{});
+      }
+    } else {
+      cont.innerHTML = '<p style="font-size:12px;color:#888;text-align:center;padding:20px">Verificando missas já realizadas...</p>';
+      res = await calcularAlertaPresenca();
+    }
+    const { naoPreenchido, parcial, canceladas } = res;
     const sugs = _ddSugestoes();
     const blocoSug = `<div style="background:#eef5fb;border:1.5px solid #185FA5;border-radius:10px;padding:10px 12px;margin:0 0 14px">
       ${sugs.length?`<p style="margin:0 0 8px;font-size:13px;color:#123e66;font-weight:700">📅 Estas datas costumam ter horários diferentes. Confira:</p><div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">${sugs.map(x=>`<button onclick="ddAbrir('${x.iso}')" style="padding:8px 12px;border:1.5px solid #185FA5;border-radius:8px;background:#fff;color:#185FA5;font-size:13px;font-weight:700;cursor:pointer">${x.nome} · ${_ddBR(x.iso).slice(0,5)}</button>`).join('')}</div>`:''}
@@ -17676,12 +17718,13 @@ window.renderAlertaPresenca = async function(){
 
     const linha = r => {
       const tipoLabel = r.tipo==='dom' ? 'Dominical' : (r.tipo==='dia' ? 'Data especial' : `Semanal (${r.semanaLabel})`);
+      const _k = chavePresenca(r.dataISO, r.hora); window._radItens[_k] = { r, tipoLabel: tipoLabel.replace(/'/g,'') };
       const semNumParaDiag = r.tipo==='sem' ? (Object.keys(CAL.semanas).find(k=>CAL.semanas[k].label===r.semanaLabel)||'') : '';
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #f0f0f0;gap:10px">
         <div style="flex:1;min-width:0">
-          <p style="margin:0;font-size:13px;font-weight:700">${r.hora} — ${tipoLabel} — ${r.ddmm}</p>
+          <p style="margin:0;font-size:13px;font-weight:700">${r.hora}${r.horaReal&&r.horaReal!==r.hora?` (missa às ${r.horaReal})`:''} — ${tipoLabel} — ${r.ddmm}</p>
           <p style="margin:2px 0 0;font-size:12px;color:#666">Responsável: ${r.responsavel} · ${r.totalMarcados} de ${r.totalEscalados} marcados</p>
-          <button onclick="cancelarMissaRadar('${r.tipo}','${r.dataISO}','${r.hora}','${r.ddmm}','${tipoLabel.replace(/'/g,"")}')" style="margin-top:8px;padding:7px 11px;border:1.5px solid #b9b9b9;border-radius:8px;background:white;color:#555;font-size:12.5px;font-weight:600;cursor:pointer">🚫 Missa não realizada</button>
+          <label style="display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:6px 10px;border:1.5px solid #b9b9b9;border-radius:8px;background:white;color:#555;font-size:13px;font-weight:600;cursor:pointer"><input type="checkbox" class="rad-ck" onchange="radSel('${_k}',this.checked)" style="width:20px;height:20px;margin:0;accent-color:#A32D2D"> 🚫 Missa não realizada</label>
         </div>
         ${r.tipo==='dia'?'':`<button onclick="diagnosticarPresenca('${r.tipo}','${r.dataISO}','${r.hora}','${semNumParaDiag}')" title="Ver dados crus" style="flex-shrink:0;padding:8px 10px;border:1.5px solid #999;border-radius:8px;background:white;color:#666;font-size:13px;cursor:pointer">🔍</button>`}
         <button onclick="cobrarPresencaResponsavel('${r.responsavel.replace(/'/g,"\\'")}','${r.tipo}','${r.hora}','${r.dataISO}',${r.tipo==='sem'?`'${semNumParaDiag}'`:'null'},${r.totalEscalados},${r.totalMarcados},'${mesKey}')" style="flex-shrink:0;padding:8px 12px;border:1.5px solid #25D366;border-radius:8px;background:#f0fdf5;color:#1ba34d;font-size:11.5px;font-weight:700;cursor:pointer">📲 Cobrar</button>
@@ -17700,7 +17743,11 @@ window.renderAlertaPresenca = async function(){
         ${parcial.map(linha).join('')}
       </div>` : '';
 
-    cont.innerHTML = blocoSug + blocoNao + blocoParcial + blocoCanc;
+    const barra = `<div id="rad-barra" style="display:none;position:sticky;bottom:78px;z-index:20;margin-top:14px;gap:8px;align-items:center;justify-content:space-between;background:#2b2b2b;color:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.25)">
+      <span id="rad-barra-n" style="font-size:14px;font-weight:700"></span>
+      <span style="display:flex;gap:8px"><button type="button" onclick="radLimparSel()" style="min-height:44px;padding:0 12px;border:1.5px solid #888;border-radius:10px;background:transparent;color:#fff;font-size:13px;cursor:pointer">Limpar</button><button type="button" onclick="radLote()" style="min-height:44px;padding:0 14px;border:none;border-radius:10px;background:#0A6E58;color:#fff;font-size:14px;font-weight:800;cursor:pointer">🚫 Marcar como não realizadas</button></span>
+    </div>`;
+    cont.innerHTML = blocoSug + blocoNao + blocoParcial + blocoCanc + barra;
   }catch(e){
     cont.innerHTML = `<p style="font-size:12px;color:#A32D2D;padding:10px 0">Erro ao verificar: ${e.message}</p>`;
   }
