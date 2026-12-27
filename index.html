@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.51.0';
+const APP_VERSAO = '21.52.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9127,7 +9127,7 @@ window.ddTransfAdd = function(){
   const o = document.getElementById('dd-tr-de')?.value, v = document.getElementById('dd-tr-para')?.value;
   if(!o || !v){ toast('Escolha a missa e o novo horário.','warn'); return; }
   const novo = v+'h'; if(novo===o){ toast('O novo horário é igual ao atual.','warn'); return; }
-  _dd.transf[o] = novo; ddDesenhar();
+  _dd.transf[o] = novo; _dd.sel.add(o); ddDesenhar();
 };
 window.ddTransfRem = function(o){ delete _dd.transf[o]; ddDesenhar(); };
 window.ddAddHora = function(){
@@ -9167,9 +9167,9 @@ function ddDesenhar(){
       <label class="dd-l">Missas que acontecem neste dia</label>
       <p class="dd-ds">${dom?'Toque nos horários que o clero definiu.':'Toque para desmarcar o horário que não vai ter missa.'}</p>
       <div class="dd-chips">${base.map(chip).join('')}${_dd.extras.slice().sort().map(h=>`<span class="dd-ex">${chip(h)}<button type="button" onclick="ddRemExtra('${h}')" aria-label="Remover horário">✕</button></span>`).join('')}</div>
-      ${(()=>{ const cand = [...(_dd.sel)].sort().filter(h=>!_dd.transf[h]); const tr = Object.keys(_dd.transf).sort();
+      ${(()=>{ const cand = [...base].filter(h=>!_dd.transf[h]).sort((a,b)=> (_dd.sel.has(a)?1:0)-(_dd.sel.has(b)?1:0) || a.localeCompare(b)); const tr = Object.keys(_dd.transf).sort();
         return `<label class="dd-l">🔁 Missa mudou de horário (mesma equipe)</label>
-        <p class="dd-ds">A missa continua com a mesma equipe e o mesmo link. Só aparece o novo horário.</p>
+        <p class="dd-ds">Ex.: a missa das 18:00h passou para as 20:00h. Escolha a missa, digite o novo horário e toque em Passar. Mesma equipe e mesmo link.</p>
         ${tr.map(o=>`<div class="dd-eq ok"><div><b>${o} → ${_dd.transf[o]}</b><small>Mesma equipe, mesmo link de presença</small></div><div class="dd-eqb"><button type="button" class="sec" onclick="ddTransfRem('${o}')">Desfazer</button></div></div>`).join('')}
         ${cand.length?`<div class="dd-add" style="flex-wrap:wrap"><select id="dd-tr-de" class="dd-in" style="flex:1;min-width:110px">${cand.map(h=>`<option value="${h}">Das ${h}</option>`).join('')}</select><input id="dd-tr-para" type="time" class="dd-in" style="flex:1;min-width:110px"><button type="button" onclick="ddTransfAdd()">Passar</button></div>`:''}`; })()}
       <label class="dd-l">Adicionar outro horário</label>
