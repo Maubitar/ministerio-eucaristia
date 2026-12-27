@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.48.0';
+const APP_VERSAO = '21.49.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9030,6 +9030,14 @@ function _excMkDe(iso){ return _MESES_KEY_INIT[parseInt(iso.slice(5,7))-1] + iso
 async function _excEquipeDe(iso, hora){
   const e = _excDe(iso); if(!e) return null;
   const c = e.equipes && e.equipes[hora];
+  if(c && c.transferidaDe){   // missa transferida de outro horário: acompanha a equipe do horário original (escala atual); se não achar, usa a cópia salva
+    try{
+      const [aa,mm,dd] = iso.split('-');
+      const esc = await _buscarEscalaDoDiaBase({ iso, diaSemana:_diaDaIso(iso), data:`${dd}/${mm}` });
+      const g = esc && esc[c.transferidaDe];
+      if(g && (g.ministros||[]).length && g.responsavel) return { ministros:[...g.ministros], responsavel:g.responsavel, transferidaDe:c.transferidaDe };
+    }catch(er){}
+  }
   if(c && (c.ministros||[]).length) return c;
   if(e.modelo==='domingo' && MISSAS_DOM.includes(hora)){
     try{ const d = await _lerEscalaDocRaw('escala_dom_'+_excMkDe(iso)); const g = d && d[hora]; if(g && (g.ministros||[]).length) return { ministros:[...g.ministros], responsavel:g.responsavel||'' }; }catch(er){}
@@ -9113,12 +9121,26 @@ window.ddModelo = function(m){
   _dd.sel = new Set(m==='semana' && _dd.iso ? _horasBaseDia(_diaDaIso(_dd.iso)) : []);
   ddDesenhar();
 };
-window.ddAlt = function(h){ if(_dd.sel.has(h)) _dd.sel.delete(h); else _dd.sel.add(h); ddDesenhar(); };
+window.ddAlt = function(h){ if(_dd.sel.has(h)) _dd.sel.delete(h); else _dd.sel.add(h); ddTransferir().then(()=>ddDesenhar()); };
+// Missa transferida: se um horário da semana foi desmarcado e um horário novo foi adicionado, a equipe do horário original passa para o novo
+async function ddTransferir(){
+  if(!_dd || _dd.modelo!=='semana' || !_dd.iso) return;
+  const base = _ddBaseAtual(), removidos = base.filter(h=>!_dd.sel.has(h));
+  const novos = _dd.extras.filter(h=>_dd.sel.has(h) && !(_dd.equipes[h] && (_dd.equipes[h].ministros||[]).length));
+  if(removidos.length!==1 || novos.length!==1) return;
+  try{
+    const [aa,mm,dd] = _dd.iso.split('-');
+    const esc = await _buscarEscalaDoDiaBase({ iso:_dd.iso, diaSemana:_diaDaIso(_dd.iso), data:`${dd}/${mm}` });
+    const g = esc && esc[removidos[0]];
+    if(g && (g.ministros||[]).length && g.responsavel) _dd.equipes[novos[0]] = { ministros:[...g.ministros], responsavel:g.responsavel, transferidaDe:removidos[0] };
+    else toast(`Defina a equipe das ${novos[0]}: a escala das ${removidos[0]} deste dia ainda não está montada.`,'warn');
+  }catch(er){}
+}
 window.ddAddHora = function(){
   const v = document.getElementById('dd-novo-h')?.value; if(!v){ toast('Escolha o horário.','warn'); return; }
   const h = v+'h', base = _ddBaseAtual();
   if(!base.includes(h) && !_dd.extras.includes(h)) _dd.extras.push(h);
-  _dd.sel.add(h); ddDesenhar();
+  _dd.sel.add(h); ddTransferir().then(()=>ddDesenhar());
 };
 window.ddRemExtra = function(h){ _dd.extras = _dd.extras.filter(x=>x!==h); _dd.sel.delete(h); delete _dd.equipes[h]; ddDesenhar(); };
 window.ddEquipeLimpar = function(h){ delete _dd.equipes[h]; ddDesenhar(); };
@@ -9138,7 +9160,7 @@ function ddDesenhar(){
     const gc = (c && (c.ministros||[]).length) ? c : null, gp = (padrao && (padrao.ministros||[]).length) ? padrao : null;
     const g = gc || gp, ok = !!(g && g.responsavel);
     const txt = g ? `${g.ministros.length} ministro(s) · Resp.: ${_porEsc(g.responsavel||'—')}` : (dom && MISSAS_DOM.includes(h) ? 'Escala dominical ainda sem equipe neste horário' : 'Equipe ainda não definida');
-    const origem = gc ? 'Equipe própria deste dia' : (gp ? 'Escala dominical' : '');
+    const origem = gc ? (gc.transferidaDe ? `Missa transferida das ${gc.transferidaDe} · mesma equipe` : 'Equipe própria deste dia') : (gp ? 'Escala dominical' : '');
     return `<div class="dd-eq${ok?' ok':''}"><div><b>${h}</b><small>${origem?origem+' · ':''}${txt}</small></div><div class="dd-eqb"><button type="button" onclick="ddEquipe('${h}')">${gc?'Alterar':(gp?'Trocar equipe':'Definir equipe')}</button>${gc&&gp?`<button type="button" class="sec" onclick="ddEquipeLimpar('${h}')">Usar escala dominical</button>`:''}</div></div>`;
   }).join('');
   el.innerHTML = `<div class="modal-box">
@@ -9167,7 +9189,7 @@ window.ddSalvar = async function(){
   const horarios = [..._dd.sel].sort();
   if(!horarios.length){ toast('Marque pelo menos um horário que acontece. Se não houve nenhuma missa, use "Missa não realizada" no Radar.','warn'); return; }
   const antigo = _excDe(_dd.iso), equipes = {};
-  horarios.forEach(h=>{ const g = _dd.equipes[h]; if(g && (g.ministros||[]).length) equipes[h] = { ministros:g.ministros, responsavel:g.responsavel||'' }; });
+  horarios.forEach(h=>{ const g = _dd.equipes[h]; if(g && (g.ministros||[]).length) equipes[h] = { ministros:g.ministros, responsavel:g.responsavel||'', ...(g.transferidaDe?{transferidaDe:g.transferidaDe}:{}) }; });
   Object.keys((antigo&&antigo.equipes)||{}).forEach(h=>{ if(!equipes[h]) equipes[h] = null; });
   const reg = { modelo:_dd.modelo, horarios, motivo:(_dd.motivo||'').trim(), equipes, por:(_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em:Date.now() };
   try{
