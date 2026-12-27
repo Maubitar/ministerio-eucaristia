@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.45.0';
+const APP_VERSAO = '21.48.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -4650,6 +4650,7 @@ window.nav = function(id, btn){
     'envio-cart': ()=>renderEnvioCarteirinhas(),
     confra: ()=>renderConfra(),
     portaria: ()=>renderPortaria(),
+    datasdif: ()=>renderDatasDif(),
     'alerta-presenca': ()=>renderAlertaPresenca(),
     cirio: ()=>renderCirioConfig(),
     'escala-cirio': ()=>renderEscalaCirio(),
@@ -6780,7 +6781,7 @@ window.renderEscala = async function(){
         semDias = (SEMANAS_MES[sem]?.dias||[]);
       }
       // Filtra pelo horário da missa
-      semDias = semDias.filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(hora));
+      semDias = semDias.filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(hora) && _missaAcontecePorDia(d.data, d.dia, hora));
       datasLabel = semDias.map(d=>`<span style="font-size:10px;padding:1px 6px;background:rgba(255,255,255,.2);border-radius:10px">${d.dia.slice(0,3)} ${d.data}</span>`).join(' ');
     }
 
@@ -8807,7 +8808,7 @@ window.enviarEscalaIndividual = async function(){
     if(tipo==='dom'){
       return DOMINGOS_MES.join(', ');
     } else {
-      const sd=(SEMANAS_MES[sem]?.dias||[]).filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(h));
+      const sd=(SEMANAS_MES[sem]?.dias||[]).filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(h) && _missaAcontecePorDia(d.data, d.dia, h));
       return sd.map(d=>`${d.dia} ${d.data}`).join(', ');
     }
   }
@@ -9005,6 +9006,251 @@ async function autoPosicionarDataComEscala(datas){
  }
 }
 
+// ====== DATAS COM HORÁRIOS DIFERENTES (feriados e missas especiais) ======
+// config/datas_excecao.lista[AAAA-MM-DD] = { horarios:['08:00h',...], motivo, equipes:{ '08:00h':{ministros:[nomes],responsavel} } }
+// Sem cadastro, a data segue o padrão da semana. Com cadastro, valem SÓ os horários listados.
+let _EXC = { lista:{}, t:0 };
+const _DIAS_NOME_EXC = ['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+async function _excGarantir(forcar){
+  if(!forcar && Date.now()-_EXC.t < 20000) return;
+  try{
+    const d = await getDoc(doc(db,'config','datas_excecao'));
+    const l = d.exists() ? (d.data().lista||{}) : {}, nl = {};
+    Object.keys(l).forEach(k=>{ if(l[k]) nl[k] = l[k]; });
+    _EXC.lista = nl; _EXC.t = Date.now();
+  }catch(e){}
+}
+function _excDe(iso){ return _EXC.lista[iso] || null; }
+function _diaDaIso(iso){ return _DIAS_NOME_EXC[new Date(iso+'T12:00:00').getDay()]; }
+function _horasBaseDia(dia){ return dia==='Domingo' ? MISSAS_DOM : (MISSAS_SEM_DIAS[dia]||[]); }
+function _horasDaData(iso, dia){ const e = _excDe(iso); return e ? [...(e.horarios||[])].sort() : [..._horasBaseDia(dia||_diaDaIso(iso))]; }
+function _missaAcontece(iso, hora){ const e = _excDe(iso); return !e || (e.horarios||[]).includes(hora); }
+function _excMkDe(iso){ return _MESES_KEY_INIT[parseInt(iso.slice(5,7))-1] + iso.slice(0,4); }
+// Equipe de uma missa de data diferente: equipe própria do dia, ou (preceito dominical) a da escala dominical do mês.
+async function _excEquipeDe(iso, hora){
+  const e = _excDe(iso); if(!e) return null;
+  const c = e.equipes && e.equipes[hora];
+  if(c && (c.ministros||[]).length) return c;
+  if(e.modelo==='domingo' && MISSAS_DOM.includes(hora)){
+    try{ const d = await _lerEscalaDocRaw('escala_dom_'+_excMkDe(iso)); const g = d && d[hora]; if(g && (g.ministros||[]).length) return { ministros:[...g.ministros], responsavel:g.responsavel||'' }; }catch(er){}
+  }
+  return null;
+}
+// Links padrão (semanal/dominical): em dia de preceito dominical, a missa de semana some e passa para o link da data
+function _missaPadrao(iso, hora, dia){
+  const e = _excDe(iso); if(!e) return true;
+  if(e.modelo==='domingo' && dia!=='Domingo') return false;
+  return (e.horarios||[]).includes(hora);
+}
+// Para trechos que só têm "dd/mm" e o dia da semana (ex.: cartões da escala): acha a data cadastrada pelo dia+mês+dia da semana.
+function _missaAcontecePorDia(ddmm, dia, hora){
+  const [dd,mm] = String(ddmm||'').split('/'); if(!dd||!mm) return true;
+  const suf = `-${mm}-${dd}`;
+  for(const k of Object.keys(_EXC.lista)){ if(k.endsWith(suf) && _diaDaIso(k)===dia) return _missaPadrao(k, hora, dia); }
+  return true;
+}
+function _ddHoje(){ const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`; }
+function _ddBR(iso){ const [a,m,d] = iso.split('-'); return `${d}/${m}/${a}`; }
+// datas que costumam mudar de horário e ainda não foram conferidas
+function _ddSugestoes(){
+  const hoje = new Date(); hoje.setHours(12,0,0,0); const out = [];
+  [hoje.getFullYear(), hoje.getFullYear()+1].forEach(y=>{
+    [['12-24','Véspera de Natal'],['12-25','Natal'],['12-31','Réveillon'],['01-01','Ano Novo']].forEach(([md,nome])=>{
+      const iso = `${y}-${md}`, dt = new Date(iso+'T12:00:00'), dif = (dt-hoje)/86400000;
+      if(dif>=-1 && dif<=45 && !_excDe(iso)) out.push({ iso, nome });
+    });
+  });
+  return out.sort((a,b)=>a.iso.localeCompare(b.iso)).slice(0,3);
+}
+window.renderDatasDif = async function(){
+  const cont = document.getElementById('datasdif-body'); if(!cont) return;
+  await _excGarantir(true);
+  const hoje = _ddHoje(), lista = Object.keys(_EXC.lista).sort(), esc = _porEsc;
+  let cards = '';
+  for(const iso of lista){
+    const e = _EXC.lista[iso], dia = _diaDaIso(iso), passou = iso<hoje, base = _horasBaseDia(dia), dom = e.modelo==='domingo';
+    const precisam = (e.horarios||[]).filter(h=> dom || !base.includes(h));
+    const semEq = [];
+    for(const h of precisam){ const g = await _excEquipeDe(iso, h); if(!(g && (g.ministros||[]).length && g.responsavel)) semEq.push(h); }
+    cards += `<div class="dd-c${passou?' passou':''}">
+      <div class="dd-h"><b>${dia} · ${_ddBR(iso)}</b>${passou?'<span>já passou</span>':''}</div>
+      <p class="dd-md">${dom?'📖 Preceito dominical · equipes da escala de domingo':'📅 Dia normal com ajustes'}</p>
+      <p class="dd-hs">${(e.horarios||[]).map(h=>`<i${(dom||!base.includes(h))?' class="ex"':''}>${h}</i>`).join('')}</p>
+      ${e.motivo?`<p class="dd-m">${esc(e.motivo)}</p>`:''}
+      ${semEq.length?`<p class="dd-av">⚠️ Falta definir a equipe e o responsável de: ${semEq.join(', ')}</p>`:''}
+      <div class="dd-bt"><button type="button" onclick="ddAbrir('${iso}')">✏️ Editar</button><button type="button" onclick="ddExcluir('${iso}')">🗑️ Remover</button></div>
+    </div>`;
+  }
+  const sug = _ddSugestoes();
+  cont.innerHTML = `<button class="btn-voltar" onclick="voltar()">‹ Voltar</button>
+    <div class="dd-hero"><p class="dd-t">📅 Datas com horários diferentes</p>
+      <p class="dd-s">Natal, Ano Novo e feriados seguem o preceito dominical: o clero define quais missas acontecem. Cadastre aqui os horários do dia. O sistema deixa de cobrar as missas que não houve e passa a cobrar as novas.</p>
+      <button type="button" class="dd-pri" onclick="ddAbrir('')">＋ Cadastrar data</button></div>
+    ${sug.length?`<div class="dd-sug"><p>Estas datas costumam mudar. Confira os horários:</p>${sug.map(x=>`<button type="button" onclick="ddAbrir('${x.iso}')">${x.nome} · ${_ddBR(x.iso).slice(0,5)}</button>`).join('')}</div>`:''}
+    ${cards || '<p class="cf-vazio">Nenhuma data cadastrada. Todos os dias seguem o horário normal da semana.</p>'}`;
+};
+let _dd = null;
+function _ddBaseAtual(){ return !_dd.iso ? [] : (_dd.modelo==='domingo' ? MISSAS_DOM : _horasBaseDia(_diaDaIso(_dd.iso))); }
+async function _ddCarregarDom(){
+  _dd.dom = {};
+  if(!_dd.iso) return;
+  try{ _dd.dom = await _lerEscalaDocRaw('escala_dom_'+_excMkDe(_dd.iso)) || {}; }catch(e){}
+}
+window.ddAbrir = async function(iso){
+  const e = iso ? _excDe(iso) : null;
+  _dd = { iso, editando:!!e, modelo:(e&&e.modelo)||'domingo', motivo:(e&&e.motivo)||'', sel:new Set(e?(e.horarios||[]):[]), extras:[], equipes:JSON.parse(JSON.stringify((e&&e.equipes)||{})), dom:{} };
+  if(e){ const base = _ddBaseAtual(); _dd.extras = (e.horarios||[]).filter(h=>!base.includes(h)); }
+  else if(iso && _dd.modelo==='semana') _dd.sel = new Set(_horasBaseDia(_diaDaIso(iso)));
+  await _ddCarregarDom(); ddDesenhar();
+};
+window.ddData = async function(v){
+  if(!v) return; _dd.iso = v; _dd.extras = [];
+  _dd.sel = new Set(_dd.modelo==='semana' ? _horasBaseDia(_diaDaIso(v)) : []);
+  await _ddCarregarDom(); ddDesenhar();
+};
+window.ddModelo = function(m){
+  if(_dd.modelo===m) return; _dd.modelo = m; _dd.extras = [];
+  _dd.sel = new Set(m==='semana' && _dd.iso ? _horasBaseDia(_diaDaIso(_dd.iso)) : []);
+  ddDesenhar();
+};
+window.ddAlt = function(h){ if(_dd.sel.has(h)) _dd.sel.delete(h); else _dd.sel.add(h); ddDesenhar(); };
+window.ddAddHora = function(){
+  const v = document.getElementById('dd-novo-h')?.value; if(!v){ toast('Escolha o horário.','warn'); return; }
+  const h = v+'h', base = _ddBaseAtual();
+  if(!base.includes(h) && !_dd.extras.includes(h)) _dd.extras.push(h);
+  _dd.sel.add(h); ddDesenhar();
+};
+window.ddRemExtra = function(h){ _dd.extras = _dd.extras.filter(x=>x!==h); _dd.sel.delete(h); delete _dd.equipes[h]; ddDesenhar(); };
+window.ddEquipeLimpar = function(h){ delete _dd.equipes[h]; ddDesenhar(); };
+window.ddMotivoDigitado = function(v){ _dd.motivo = v; };
+window.ddEquipeBusca = function(v){ _ddEq.busca = v; ddEquipeLista(); };
+window.ddMotivo = function(t){ const i = document.getElementById('dd-motivo'); if(i){ i.value = t; _dd.motivo = t; } };
+function ddDesenhar(){
+  const ex = document.getElementById('modal-dd'); const rolagem = ex ? ex.querySelector('.modal-box')?.scrollTop : 0; if(ex) ex.remove();
+  const el = document.createElement('div'); el.id = 'modal-dd'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const iso = _dd.iso, dia = iso ? _diaDaIso(iso) : '', base = _ddBaseAtual(), dom = _dd.modelo==='domingo';
+  const motivos = ['Feriado','Solenidade','Horário definido pelo clero'];
+  const chip = h=>`<button type="button" class="dd-chip${_dd.sel.has(h)?' on':''}" onclick="ddAlt('${h}')">${_dd.sel.has(h)?'✓ ':''}${h}</button>`;
+  const selecionados = [..._dd.sel].sort();
+  const linhasEq = selecionados.filter(h=> dom || !base.includes(h)).map(h=>{
+    const c = _dd.equipes[h], padrao = dom && MISSAS_DOM.includes(h) ? (_dd.dom||{})[h] : null;
+    const gc = (c && (c.ministros||[]).length) ? c : null, gp = (padrao && (padrao.ministros||[]).length) ? padrao : null;
+    const g = gc || gp, ok = !!(g && g.responsavel);
+    const txt = g ? `${g.ministros.length} ministro(s) · Resp.: ${_porEsc(g.responsavel||'—')}` : (dom && MISSAS_DOM.includes(h) ? 'Escala dominical ainda sem equipe neste horário' : 'Equipe ainda não definida');
+    const origem = gc ? 'Equipe própria deste dia' : (gp ? 'Escala dominical' : '');
+    return `<div class="dd-eq${ok?' ok':''}"><div><b>${h}</b><small>${origem?origem+' · ':''}${txt}</small></div><div class="dd-eqb"><button type="button" onclick="ddEquipe('${h}')">${gc?'Alterar':(gp?'Trocar equipe':'Definir equipe')}</button>${gc&&gp?`<button type="button" class="sec" onclick="ddEquipeLimpar('${h}')">Usar escala dominical</button>`:''}</div></div>`;
+  }).join('');
+  el.innerHTML = `<div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><p style="font-size:17px;font-weight:800;margin:0">📅 ${_dd.editando?'Editar data':'Cadastrar data'}</p><button onclick="document.getElementById('modal-dd').remove()" style="border:none;background:none;font-size:26px;cursor:pointer;color:#aaa" aria-label="Fechar">×</button></div>
+    <label class="dd-l">Data</label>
+    <input id="dd-data" type="date" value="${iso}" ${_dd.editando?'disabled':''} onchange="ddData(this.value)" class="dd-in">
+    ${iso?`<p class="dd-dia">${dia}</p>
+      <label class="dd-l">Este dia segue</label>
+      <div class="dd-mod"><button type="button" class="${dom?'on':''}" onclick="ddModelo('domingo')"><b>📖 Preceito dominical</b><small>Horários e equipes da escala de domingo</small></button><button type="button" class="${dom?'':'on'}" onclick="ddModelo('semana')"><b>📅 Dia normal com ajustes</b><small>Horários da semana, com mudanças</small></button></div>
+      <label class="dd-l">Missas que acontecem neste dia</label>
+      <p class="dd-ds">${dom?'Toque nos horários que o clero definiu.':'Toque para desmarcar o horário que não vai ter missa.'}</p>
+      <div class="dd-chips">${base.map(chip).join('')}${_dd.extras.slice().sort().map(h=>`<span class="dd-ex">${chip(h)}<button type="button" onclick="ddRemExtra('${h}')" aria-label="Remover horário">✕</button></span>`).join('')}</div>
+      <label class="dd-l">Adicionar outro horário</label>
+      <div class="dd-add"><input id="dd-novo-h" type="time" class="dd-in"><button type="button" onclick="ddAddHora()">＋ Adicionar</button></div>
+      ${linhasEq?`<label class="dd-l">Equipe de cada missa</label>${linhasEq}`:''}
+      <label class="dd-l">Motivo</label>
+      <div class="dd-mot">${motivos.map(m=>`<button type="button" onclick="ddMotivo('${m}')">${m}</button>`).join('')}</div>
+      <input id="dd-motivo" type="text" maxlength="100" value="${_porEsc(_dd.motivo)}" placeholder="Ou escreva o motivo" class="dd-in" oninput="ddMotivoDigitado(this.value)">
+      <button type="button" class="dd-salvar" onclick="ddSalvar()">✓ Salvar esta data</button>`:''}
+  </div>`;
+  document.body.appendChild(el);
+  if(rolagem){ const b = el.querySelector('.modal-box'); if(b) b.scrollTop = rolagem; }
+}
+window.ddSalvar = async function(){
+  if(!_dd || !_dd.iso){ toast('Escolha a data.','warn'); return; }
+  const horarios = [..._dd.sel].sort();
+  if(!horarios.length){ toast('Marque pelo menos um horário que acontece. Se não houve nenhuma missa, use "Missa não realizada" no Radar.','warn'); return; }
+  const antigo = _excDe(_dd.iso), equipes = {};
+  horarios.forEach(h=>{ const g = _dd.equipes[h]; if(g && (g.ministros||[]).length) equipes[h] = { ministros:g.ministros, responsavel:g.responsavel||'' }; });
+  Object.keys((antigo&&antigo.equipes)||{}).forEach(h=>{ if(!equipes[h]) equipes[h] = null; });
+  const reg = { modelo:_dd.modelo, horarios, motivo:(_dd.motivo||'').trim(), equipes, por:(_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em:Date.now() };
+  try{
+    await setDoc(doc(db,'config','datas_excecao'), { lista:{ [_dd.iso]:reg } }, { merge:true });
+    _EXC.lista[_dd.iso] = { ...reg, equipes:Object.fromEntries(Object.entries(equipes).filter(([k,v])=>v)) }; _EXC.t = Date.now();
+    document.getElementById('modal-dd')?.remove();
+    toast('✓ Data salva. O sistema já usa estes horários.','ok');
+    if(document.getElementById('s-datasdif')?.style.display==='block') renderDatasDif();
+    if(document.getElementById('s-alerta-presenca')?.style.display==='block') renderAlertaPresenca();
+    try{ _radarAtualizar(); }catch(e){}
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+};
+window.ddExcluir = async function(iso){
+  if(!confirm(`Remover as regras de ${_ddBR(iso)}? O dia volta ao horário normal da semana.`)) return;
+  try{
+    await setDoc(doc(db,'config','datas_excecao'), { lista:{ [iso]:null } }, { merge:true });
+    delete _EXC.lista[iso]; toast('✓ Data removida. Voltou ao horário normal.','ok'); renderDatasDif(); try{ _radarAtualizar(); }catch(e){}
+  }catch(e){ toast('Não consegui remover. Tente de novo.','warn'); }
+};
+// Escolha da equipe de um horário novo
+let _ddEq = null;
+window.ddEquipe = function(h){
+  const g = _dd.equipes[h] || {};
+  _ddEq = { h, sel:new Set(g.ministros||[]), resp:g.responsavel||'', busca:'' };
+  const el = document.createElement('div'); el.id = 'modal-dd-eq'; el.className = 'modal-bg'; el.style.display = 'flex'; el.style.zIndex = 10001;
+  el.innerHTML = `<div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><p style="font-size:17px;font-weight:800;margin:0">👥 Equipe das ${h}</p><button onclick="document.getElementById('modal-dd-eq').remove()" style="border:none;background:none;font-size:26px;cursor:pointer;color:#aaa" aria-label="Fechar">×</button></div>
+    <p id="dd-eq-n" style="margin:0 0 8px;font-size:13px;color:#5b6b65"></p>
+    <input type="search" class="dd-in" placeholder="🔍 Buscar ministro" oninput="ddEquipeBusca(this.value)">
+    <div id="dd-eq-lista" style="margin:8px 0 10px"></div>
+    <button type="button" class="dd-salvar" onclick="ddEquipeOk()">✓ Pronto</button></div>`;
+  document.body.appendChild(el); ddEquipeLista();
+};
+window.ddEquipeLista = function(){
+  const l = document.getElementById('dd-eq-lista'); if(!l) return;
+  const q = _porSemAcento(_ddEq.busca).trim();
+  const todos = ministros.filter(m=>m.ativo!==false).map(m=>m.nome).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const sel = todos.filter(n=>_ddEq.sel.has(n)), resto = todos.filter(n=>!_ddEq.sel.has(n) && (!q || _porSemAcento(n).includes(q)));
+  const lin = (n,on)=>`<div class="dd-m-l${on?' on':''}"><button type="button" class="dd-m-n" onclick="ddEquipeAlt(this.dataset.n)" data-n="${_porEsc(n).replace(/"/g,'&quot;')}"><span>${on?'✓':''}</span>${_porEsc(n)}</button>${on?`<button type="button" class="dd-m-r${_ddEq.resp===n?' on':''}" onclick="ddEquipeResp(this.dataset.n)" data-n="${_porEsc(n).replace(/"/g,'&quot;')}">${_ddEq.resp===n?'⭐ Responsável':'☆ Responsável'}</button>`:''}</div>`;
+  l.innerHTML = sel.map(n=>lin(n,true)).join('') + resto.slice(0,60).map(n=>lin(n,false)).join('') + (resto.length>60?'<p style="text-align:center;font-size:12px;color:#888">Digite o nome para filtrar.</p>':'');
+  const c = document.getElementById('dd-eq-n'); if(c) c.textContent = `${_ddEq.sel.size} ministro(s) escolhido(s)${_ddEq.resp?'':' · escolha o responsável'}`;
+};
+window.ddEquipeAlt = function(n){ if(_ddEq.sel.has(n)){ _ddEq.sel.delete(n); if(_ddEq.resp===n) _ddEq.resp = ''; } else _ddEq.sel.add(n); ddEquipeLista(); };
+window.ddEquipeResp = function(n){ _ddEq.resp = n; ddEquipeLista(); };
+window.ddEquipeOk = function(){
+  if(!_ddEq.sel.size){ toast('Escolha ao menos um ministro.','warn'); return; }
+  if(!_ddEq.resp){ toast('Marque quem é o responsável (toque em ☆ Responsável).','warn'); return; }
+  _dd.equipes[_ddEq.h] = { ministros:[..._ddEq.sel].sort((a,b)=>a.localeCompare(b,'pt-BR')), responsavel:_ddEq.resp };
+  document.getElementById('modal-dd-eq')?.remove(); ddDesenhar();
+};
+// Link de presença de uma missa de horário novo (?presresp=dia-AAAAMMDD-0800h)
+async function modoPresencaDia(partes){
+  const erro = m=>{ document.body.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;color:#A32D2D;text-align:center;padding:20px">${m}<br>Fale com a Coordenação MESCE.</div>`; };
+  const m8 = String(partes[1]||'').match(/^(\d{4})(\d{2})(\d{2})$/), mh = String(partes[2]||'').match(/^(\d\d)(\d\d)h$/);
+  if(!m8 || !mh){ erro('Link inválido.'); return; }
+  const iso = `${m8[1]}-${m8[2]}-${m8[3]}`, hora = `${mh[1]}:${mh[2]}h`, ano = parseInt(m8[1]), mesIdx = parseInt(m8[2])-1;
+  await _excGarantir(true);
+  const e = _excDe(iso);
+  if(!e || !(e.horarios||[]).includes(hora)){ erro('Esta missa não está mais na programação.'); return; }
+  const grupo = (await _excEquipeDe(iso, hora)) || { ministros:[], responsavel:'' };
+  let todosMinistros = [];
+  try{ const snap = await _lerMinistrosDocs(); todosMinistros = snap.docs.map(dd=>({id:dd.id, ...dd.data()})); }catch(er){}
+  const porNome = _mapaPorNome(todosMinistros);
+  const escaladosObjs = (grupo.ministros||[]).map(n=>porNome[n]).filter(Boolean);
+  const dia = _diaDaIso(iso);
+  renderPainelPresencaResponsavel({ tipo:'dia', horario:hora, mesKey:_MESES_KEY_INIT[mesIdx]+ano, semana:null, responsavel:grupo.responsavel||'', escaladosObjs, datas:[{ data:`${m8[3]}/${m8[2]}`, label:`${dia} ${m8[3]}/${m8[2]}` }], todosMinistros, mesIdx, anoMesKey:ano, reforcosEsp:[] });
+}
+// Links das missas de horário novo, na tela "Links de presença"
+async function _renderEnvioDias(){
+  const c = document.getElementById('ep-lista-dias'); if(!c) return;
+  await _excGarantir(true);
+  const hoje = _ddHoje(); let out = '';
+  for(const iso of Object.keys(_EXC.lista).sort()){
+    if(iso < hoje) continue;
+    const e = _EXC.lista[iso], dia = _diaDaIso(iso), base = _horasBaseDia(dia);
+    for(const h of (e.horarios||[]).filter(x=> e.modelo==='domingo' ? dia!=='Domingo' : !base.includes(x))){
+      const g = await _excEquipeDe(iso, h); if(!g || !g.responsavel) continue;
+      out += _linhaEnvioPresenca(h, g.responsavel, `${APP_URL}/?presresp=dia-${iso.replace(/-/g,'')}-${_horarioParaCodigo(h)}`, '', `📅 ${dia} ${_ddBR(iso).slice(0,5)} · ⏰ ${h}`);
+    }
+  }
+  c.innerHTML = out || '<p style="font-size:12px;color:#888;padding:8px 0">Nenhuma missa de data diferente com responsável definido. Use o menu "Datas diferentes".</p>';
+}
+
 // Retorna a lista de horários de missa para um dia da semana
 function horariosDoDia(diaSemana){
   if(diaSemana==='Domingo') return MISSAS_DOM;
@@ -9026,6 +9272,24 @@ function periodoDaSemana(dataDDMM, diaSemana){
 // Busca, em UMA leitura, o documento de escala do dia (dominical ou semanal)
 // e devolve um objeto { hora: {ministros, responsavel} }
 async function buscarEscalaDoDia(info){
+  const esc = await _buscarEscalaDoDiaBase(info);
+  try{
+    await _excGarantir();
+    const e = _excDe(info.iso);
+    if(e){
+      const ok = new Set(e.horarios||[]);
+      if(e.modelo==='domingo' && info.diaSemana!=='Domingo'){ Object.keys(esc).forEach(h=>delete esc[h]); }   // preceito dominical: vale só a equipe de domingo/própria
+      else Object.keys(esc).forEach(h=>{ if(/^\d\d:\d\dh$/.test(h) && !ok.has(h)) delete esc[h]; });
+      for(const h of (e.horarios||[])){
+        if(esc[h]) continue;
+        const g = await _excEquipeDe(info.iso, h);
+        if(g) esc[h] = { ministros:[...(g.ministros||[])], responsavel:g.responsavel||'' };
+      }
+    }
+  }catch(er){}
+  return esc;
+}
+async function _buscarEscalaDoDiaBase(info){
  try{
   const mesAtualKey = getMesAtual();
   let key;
@@ -9139,7 +9403,8 @@ window.renderPresenca = async function(){
   const body = document.getElementById('pres-body');
  try{
   const info = JSON.parse(sel.value);
-  const horas = horariosDoDia(info.diaSemana);
+  await _excGarantir();
+  const horas = _horasDaData(info.iso, info.diaSemana);
 
   if(!horas.length){
     document.getElementById('pres-count').textContent='';
@@ -9394,7 +9659,7 @@ async function imprimirPresencaTodasSemanas(){
       // Todos os dias da semana pastoral entram como coluna — mesmo quando a semana
       // atravessa a virada do mês (ex.: sábado cai no mês seguinte). O ministro está
       // escalado para aquele dia de verdade e precisa de onde marcar presença.
-      const dias = (info?.dias||[]).filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(hora));
+      const dias = (info?.dias||[]).filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(hora) && _missaAcontecePorDia(d.data, d.dia, hora));
       return {
         hora, responsavel, respTel,
         dias: dias.map(d=>`${d.dia.slice(0,3).toLowerCase()} ${d.data}`),
@@ -9446,6 +9711,8 @@ async function calcularAlertaPresenca(){
   const meses = [mk(new Date(agora.getFullYear(), agora.getMonth()-1, 1)), mk(agora)];
   const resultados = []; // {tipo, hora, ddmm, dataISO, semanaLabel, responsavel, respTel, totalEscalados, totalMarcados}
   // Missas que a Coordenação marcou como "não realizada" (cancelada / horário alterado): não entram na cobrança
+  await _excGarantir(true);
+  const _vistos = new Set();
   let canceladasMap = {};
   try{ const dc = await getDoc(doc(db,'config','missas_canceladas')); canceladasMap = dc.exists() ? (dc.data().lista||{}) : {}; }catch(e){}
 
@@ -9476,6 +9743,7 @@ async function calcularAlertaPresenca(){
       const totalEscalados = grupo.ministros.length;
       const dataISO = paraISO(ddmm);
       if(canceladasMap[chavePresenca(dataISO, hora)]) return;   // missa não realizada: sem cobrança
+      if(_vistos.has(dataISO+hora)) return; _vistos.add(dataISO+hora);
       let registros = {};
       try{ const d = await getDoc(doc(db,'presencas', chavePresenca(dataISO, hora))); registros = d.exists()?(d.data().registros||{}):{}; }catch(e){}
       const totalMarcados = Object.values(registros).filter(r=>r?.status).length;
@@ -9492,14 +9760,20 @@ async function calcularAlertaPresenca(){
     // DOMINICAL
     const docDom = await _lerEscalaDocRaw(`escala_dom_${mesKey}`);
     for(const ddmm of (D.dom||[])){
-      for(const hora of MISSAS_DOM){ await avaliar('dom', ddmm, hora, docDom[hora], null); }
+      const isoD = paraISO(ddmm);
+      for(const hora of _horasDaData(isoD, 'Domingo')){
+        if(MISSAS_DOM.includes(hora)) await avaliar('dom', ddmm, hora, docDom[hora], null);
+        else await avaliar('dia', ddmm, hora, await _excEquipeDe(isoD, hora), 'Data especial');
+      }
     }
     // SEMANAL — dia a dia, horário a horário, assim que cada missa passa
     for(const semNum of Object.keys(D.sem||{})){
       const docSem = await _lerEscalaDocRaw(`escala_sem_sem${semNum}_${mesKey}`);
       for(const diaObj of D.sem[semNum]){
-        for(const hora of (MISSAS_SEM_DIAS[diaObj.dia] || [])){
-          await avaliar('sem', diaObj.data, hora, docSem[hora], `${semNum}ª semana`);
+        const isoS = paraISO(diaObj.data), baseS = MISSAS_SEM_DIAS[diaObj.dia] || [], eS = _excDe(isoS);
+        for(const hora of _horasDaData(isoS, diaObj.dia)){
+          if(baseS.includes(hora) && !(eS && eS.modelo==='domingo')) await avaliar('sem', diaObj.data, hora, docSem[hora], `${semNum}ª semana`);
+          else await avaliar('dia', diaObj.data, hora, await _excEquipeDe(isoS, hora), 'Data especial');
         }
       }
     }
@@ -9528,6 +9802,7 @@ async function _radarAtualizar(){
 }
 function iniciarRadarPresencaGlobal(){
   if(_radarGlobalAtivo) return; _radarGlobalAtivo = true;
+  _excGarantir(true);
   setTimeout(_radarAtualizar, 1500);
   try{
     _radarUnsub = onSnapshot(collection(db,'presencas'), ()=>{ clearTimeout(_radarDeb); _radarDeb = setTimeout(_radarAtualizar, 1500); }, ()=>{});
@@ -9720,7 +9995,7 @@ window.finalizarEscalaSemanal = async function(){
           if(aEraNormal !== bEraNormal) return aEraNormal ? -1 : 1;
           return a.localeCompare(b,'pt-BR');
         });
-        const dias = (info?.dias||[]).filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(hora));
+        const dias = (info?.dias||[]).filter(d=>MISSAS_SEM_DIAS[d.dia]?.includes(hora) && _missaAcontecePorDia(d.data, d.dia, hora));
         return {
           hora, responsavel, respTel,
           dias: dias.map(d=>`${d.dia.slice(0,3).toLowerCase()} ${d.data}`),
@@ -16478,6 +16753,7 @@ async function modoPresencaResponsavel(codigo){
     const partes = (codigo||'').split('-');
     const tipo = partes[0];
     if(tipo==='cir'){ await modoPresencaCirio(partes); return; }
+    if(tipo==='dia'){ await modoPresencaDia(partes); return; }
     let semana=null, horarioEnc, mesKey;
     if(tipo==='sem'){ semana=partes[1]; horarioEnc=partes[2]; mesKey=partes[3]; }
     else if(tipo==='dom'){ horarioEnc=partes[1]; mesKey=partes[2]; }
@@ -16562,6 +16838,12 @@ async function modoPresencaResponsavel(codigo){
       }
     }
 
+    // Datas cadastradas com horários diferentes (feriados): tira as datas em que este horário não acontece
+    await _excGarantir(true);
+    datas = datas.filter(dt=>{
+      const [dd0,mm0] = dt.data.split('/'), iso0 = `${_anoDaDataVizinha(parseInt(mm0), mesIdx+1, ano)}-${mm0}-${dd0}`;
+      return _missaPadrao(iso0, horario, tipo==='dom' ? 'Domingo' : (dt.label||'').split(' ')[0]);
+    });
     if(!datas.length){
       document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;color:#A32D2D;text-align:center;padding:20px">Não encontrei datas para esse horário nesse período.<br>Fale com a Coordenação MESCE.</div>';
       return;
@@ -16645,7 +16927,7 @@ let _presRespCtx = null; // guarda o contexto atual (tipo, horario, mesKey, data
 function renderPainelPresencaResponsavel(ctx){
   _presRespCtx = ctx;
   const registranteSalvo = localStorage.getItem('sogi_registrante_nome') || '';
-  const tituloHorario = `${ctx.horario}${ctx.tipo==='sem' ? ' — '+ctx.semana+'ª semana' : (ctx.tipo==='cir' ? ' — Quinzena do Círio · '+(ctx.colLabel||'') : ' — Dominical')}`;
+  const tituloHorario = `${ctx.horario}${ctx.tipo==='sem' ? ' — '+ctx.semana+'ª semana' : (ctx.tipo==='cir' ? ' — Quinzena do Círio · '+(ctx.colLabel||'') : (ctx.tipo==='dia' ? ' — Data especial' : ' — Dominical'))}`;
   const avisoSabado18 = (ctx.tipo==='sem' && ctx.horario==='18:00h')
     ? `<p style="font-size:11px;color:#BA7517;font-weight:600;margin:4px 0 0">⚠️ No Sábado, esta missa é celebrada às 17h (não 18h).</p>` : '';
 
@@ -16705,16 +16987,33 @@ window.trocarRegistrante = function(){
   document.getElementById('pr-registrante-atual').innerHTML = '';
 };
 
+let _prCanc = null;
+async function _prCarregarCanceladas(){
+  try{ const dc = await getDoc(doc(db,'config','missas_canceladas')); _prCanc = dc.exists() ? (dc.data().lista||{}) : {}; }catch(e){ _prCanc = _prCanc || {}; }
+}
+function _prCancDe(dt, hora){
+  if(!_prCanc) return null;
+  const k = Object.keys(_prCanc).find(x=>{ const c=_prCanc[x]; return c && c.ddmm===dt.data && c.hora===hora; });
+  return k ? _prCanc[k] : null;
+}
 function renderDatasPresencaResponsavel(){
   const ctx = _presRespCtx;
   const cont = document.getElementById('pr-datas');
   if(!cont) return;
+  if(_prCanc===null){ _prCanc = {}; _prCarregarCanceladas().then(()=>{ try{ renderDatasPresencaResponsavel(); }catch(e){} }); }
   // O horário "18:00h" é a chave interna da escala (mesma equipe atende de segunda a sábado),
   // mas no Sábado a missa é celebrada de verdade às 17h — sem isso, o responsável marcava
   // presença achando que a missa era 18h, quando na real ela já tinha acontecido às 17h.
   cont.innerHTML = ctx.datas.map((dt,i)=>{
     const horaReal = (ctx.horario==='18:00h' && (dt.label||'').startsWith('Sábado'))
       ? ' <span style="font-size:11px;color:#BA7517;font-weight:700">(missa é às 17h, não 18h)</span>' : '';
+    const _cc = _prCancDe(dt, ctx.horario);
+    if(_cc) return `<div class="card" style="margin-bottom:10px;background:#f4f4f2;border:1.5px dashed #bbb">
+      <p style="font-size:14px;font-weight:700;color:#777;margin:0">${dt.label}</p>
+      <p style="font-size:13px;font-weight:700;color:#A32D2D;margin:6px 0 0">🚫 Missa não realizada</p>
+      ${_cc.motivo?`<p style="font-size:12px;color:#666;margin:3px 0 0">${String(_cc.motivo).replace(/</g,'&lt;')}</p>`:''}
+      <p style="font-size:11px;color:#888;margin:4px 0 0">Não é preciso registrar presença nesta data.</p>
+    </div>`;
     return `<div class="card" style="margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleDataPresenca(${i})">
         <p style="font-size:14px;font-weight:700;color:#085041;margin:0">${dt.label}${horaReal}</p>
@@ -17116,7 +17415,7 @@ window.marcarPresencaResponsavel = async function(ministroId, status, i){
     const nome = ministro?.nome || 'Ministro';
     const dataLabel = ctx.datas[i]?.data || '';
     const STATUS_LABEL = { P:'Presente', F:'Faltou', S:'Substituição', J:'Justificado', '':'Desmarcado' };
-    const tipoLabel = ctx.tipo==='dom' ? 'Dominical' : `Semanal (${ctx.semana}ª semana)`;
+    const tipoLabel = ctx.tipo==='dom' ? 'Dominical' : (ctx.tipo==='dia' ? 'Data especial' : `Semanal (${ctx.semana}ª semana)`);
     toast(`✓ ${status==='' ? 'Desmarcado' : 'Salvo'}: ${nome} — ${status===''?'':STATUS_LABEL[status]+' — '}Missa ${ctx.horario} ${tipoLabel} — ${dataLabel}`, 'ok');
   }
 };
@@ -17249,7 +17548,7 @@ window.cobrarPresencaResponsavel = async function(responsavelNome, tipo, hora, d
   const tel = (typeof formatarTelBR==='function') ? formatarTelBR(m.tel) : (m.tel||'').replace(/\D/g,'');
   const [ano,mes,dia] = dataISO.split('-');
   const dataBR = `${dia}/${mes}`;
-  const codigo = tipo==='dom' ? `dom-${_horarioParaCodigo(hora)}-${mesKey}` : `sem-${semanaNum}-${_horarioParaCodigo(hora)}-${mesKey}`;
+  const codigo = tipo==='dia' ? `dia-${dataISO.replace(/-/g,'')}-${_horarioParaCodigo(hora)}` : (tipo==='dom' ? `dom-${_horarioParaCodigo(hora)}-${mesKey}` : `sem-${semanaNum}-${_horarioParaCodigo(hora)}-${mesKey}`);
   const link = `${APP_URL}/?presresp=${codigo}`;
   const situacao = totalMarcados===0
     ? `ainda não tem nenhuma presença marcada`
@@ -17332,6 +17631,11 @@ window.renderAlertaPresenca = async function(){
   try{
     const mesKey = getMesAtual();
     const { naoPreenchido, parcial, canceladas } = await calcularAlertaPresenca();
+    const sugs = _ddSugestoes();
+    const blocoSug = `<div style="background:#eef5fb;border:1.5px solid #185FA5;border-radius:10px;padding:10px 12px;margin:0 0 14px">
+      ${sugs.length?`<p style="margin:0 0 8px;font-size:13px;color:#123e66;font-weight:700">📅 Estas datas costumam ter horários diferentes. Confira:</p><div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">${sugs.map(x=>`<button onclick="ddAbrir('${x.iso}')" style="padding:8px 12px;border:1.5px solid #185FA5;border-radius:8px;background:#fff;color:#185FA5;font-size:13px;font-weight:700;cursor:pointer">${x.nome} · ${_ddBR(x.iso).slice(0,5)}</button>`).join('')}</div>`:''}
+      <button onclick="nav('datasdif')" style="padding:8px 12px;border:1.5px solid #b9c9d9;border-radius:8px;background:#fff;color:#123e66;font-size:13px;font-weight:600;cursor:pointer">📅 Datas com horários diferentes</button>
+    </div>`;
     const blocoCanc = (canceladas||[]).length ? `
       <details style="margin-top:16px;background:#f6f7f6;border:1.5px solid #dfe5e1;border-radius:10px;padding:10px 12px">
         <summary style="font-size:13px;font-weight:700;color:#555;cursor:pointer">🚫 Missas marcadas como não realizadas (${canceladas.length})</summary>
@@ -17344,12 +17648,12 @@ window.renderAlertaPresenca = async function(){
     if(!naoPreenchido.length && !parcial.length){
       cont.innerHTML = `<div style="background:#eef7f2;border:1.5px solid #cde8d8;border-radius:9px;padding:14px">
         <p style="margin:0;font-size:13px;font-weight:700;color:#1D9E75">✓ Todas as missas já realizadas este mês têm a presença completa.</p>
-      </div>` + blocoCanc;
+      </div>` + blocoSug + blocoCanc;
       return;
     }
 
     const linha = r => {
-      const tipoLabel = r.tipo==='dom' ? 'Dominical' : `Semanal (${r.semanaLabel})`;
+      const tipoLabel = r.tipo==='dom' ? 'Dominical' : (r.tipo==='dia' ? 'Data especial' : `Semanal (${r.semanaLabel})`);
       const semNumParaDiag = r.tipo==='sem' ? (Object.keys(CAL.semanas).find(k=>CAL.semanas[k].label===r.semanaLabel)||'') : '';
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #f0f0f0;gap:10px">
         <div style="flex:1;min-width:0">
@@ -17357,7 +17661,7 @@ window.renderAlertaPresenca = async function(){
           <p style="margin:2px 0 0;font-size:12px;color:#666">Responsável: ${r.responsavel} · ${r.totalMarcados} de ${r.totalEscalados} marcados</p>
           <button onclick="cancelarMissaRadar('${r.tipo}','${r.dataISO}','${r.hora}','${r.ddmm}','${tipoLabel.replace(/'/g,"")}')" style="margin-top:8px;padding:7px 11px;border:1.5px solid #b9b9b9;border-radius:8px;background:white;color:#555;font-size:12.5px;font-weight:600;cursor:pointer">🚫 Missa não realizada</button>
         </div>
-        <button onclick="diagnosticarPresenca('${r.tipo}','${r.dataISO}','${r.hora}','${semNumParaDiag}')" title="Ver dados crus" style="flex-shrink:0;padding:8px 10px;border:1.5px solid #999;border-radius:8px;background:white;color:#666;font-size:13px;cursor:pointer">🔍</button>
+        ${r.tipo==='dia'?'':`<button onclick="diagnosticarPresenca('${r.tipo}','${r.dataISO}','${r.hora}','${semNumParaDiag}')" title="Ver dados crus" style="flex-shrink:0;padding:8px 10px;border:1.5px solid #999;border-radius:8px;background:white;color:#666;font-size:13px;cursor:pointer">🔍</button>`}
         <button onclick="cobrarPresencaResponsavel('${r.responsavel.replace(/'/g,"\\'")}','${r.tipo}','${r.hora}','${r.dataISO}',${r.tipo==='sem'?`'${semNumParaDiag}'`:'null'},${r.totalEscalados},${r.totalMarcados},'${mesKey}')" style="flex-shrink:0;padding:8px 12px;border:1.5px solid #25D366;border-radius:8px;background:#f0fdf5;color:#1ba34d;font-size:11.5px;font-weight:700;cursor:pointer">📲 Cobrar</button>
       </div>`;
     };
@@ -17374,7 +17678,7 @@ window.renderAlertaPresenca = async function(){
         ${parcial.map(linha).join('')}
       </div>` : '';
 
-    cont.innerHTML = blocoNao + blocoParcial + blocoCanc;
+    cont.innerHTML = blocoSug + blocoNao + blocoParcial + blocoCanc;
   }catch(e){
     cont.innerHTML = `<p style="font-size:12px;color:#A32D2D;padding:10px 0">Erro ao verificar: ${e.message}</p>`;
   }
@@ -17382,6 +17686,7 @@ window.renderAlertaPresenca = async function(){
 
 window.renderEnvioLinksPresenca = async function(){
   const mesKey = getMesAtual();
+  _renderEnvioDias();
 
   // DOMINICAL
   const contDom = document.getElementById('ep-lista-dom');
@@ -21409,6 +21714,10 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
     <p class="ct">⭐ Eventos especiais</p>
     <div id="ep-lista-eventos"></div>
   </div>
+  <div class="card">
+    <p class="ct">📅 Datas com horários diferentes</p>
+    <div id="ep-lista-dias"></div>
+  </div>
 </div>
 
 <div id="s-envio-cart" class="sec">
@@ -21453,6 +21762,9 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
 </div>
 <div id="s-portaria" class="sec">
   <div id="portaria-body"></div>
+</div>
+<div id="s-datasdif" class="sec">
+  <div id="datasdif-body"></div>
 </div>
 
 <div id="s-cirio" class="sec">
@@ -23018,6 +23330,31 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
 .cfr-link{border:0;background:none;color:var(--verde-700);font-weight:700;font-size:14px;cursor:pointer;padding:8px 4px}
 .cfr-link:disabled{opacity:.4;cursor:default}
 .cfr-li .cf-mais{grid-column:1/-1}
+.dd-hero{background:linear-gradient(135deg,#085041,#0a6e57);border-radius:16px;padding:16px;color:#fff;margin:0 0 12px}
+.dd-t{font-size:18px;font-weight:800;margin:0}.dd-s{font-size:13px;opacity:.92;line-height:1.5;margin:6px 0 12px}
+.dd-pri{width:100%;min-height:48px;border:0;border-radius:12px;background:#fff;color:#085041;font-size:16px;font-weight:800;cursor:pointer}
+.dd-sug{background:#eef5fb;border:1.5px solid #185FA5;border-radius:12px;padding:12px;margin:0 0 12px}.dd-sug p{margin:0 0 8px;font-size:13px;color:#123e66;font-weight:700}
+.dd-sug button{margin:0 8px 6px 0;padding:9px 13px;border:1.5px solid #185FA5;border-radius:10px;background:#fff;color:#185FA5;font-size:14px;font-weight:700;cursor:pointer}
+.dd-c{background:#fff;border:1.5px solid #e1ebe5;border-radius:14px;padding:12px 14px;margin:0 0 10px}.dd-c.passou{opacity:.6}
+.dd-h{display:flex;justify-content:space-between;align-items:center;font-size:15px}.dd-h span{font-size:11px;color:#888}
+.dd-md{margin:6px 0 0;font-size:12.5px;font-weight:700;color:#085041}.dd-mod{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dd-mod button{min-height:78px;padding:8px 10px;border:2px solid #cfd8d3;border-radius:12px;background:#fff;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;color:#444}.dd-mod button b{font-size:14px}.dd-mod button small{font-size:11.5px;color:#777;line-height:1.3}.dd-mod button.on{border-color:#0b6b43;background:#e8f6ee}.dd-mod button.on b{color:#0b6b43}
+.dd-eqb{display:flex;flex-direction:column;gap:6px;flex-shrink:0}.dd-eqb .sec{border-color:#cfd8d3;color:#666}
+.dd-hs{margin:8px 0 4px;display:flex;flex-wrap:wrap;gap:6px}.dd-hs i{font-style:normal;font-size:13px;font-weight:700;background:#e8f6ee;color:#0b6b43;border-radius:8px;padding:4px 9px}.dd-hs i.ex{background:#fff3cd;color:#7a5600}
+.dd-m{margin:4px 0;font-size:13px;color:#555}.dd-av{margin:6px 0;font-size:12.5px;color:#a32d2d;font-weight:700}
+.dd-bt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.dd-bt button{min-height:42px;border:1.5px solid #cfd8d3;border-radius:10px;background:#fff;font-size:13.5px;font-weight:700;color:#085041;cursor:pointer}
+.dd-l{display:block;font-size:13px;font-weight:700;color:#5b6b65;margin:14px 0 6px}.dd-ds{font-size:12.5px;color:#777;margin:0 0 8px}.dd-dia{margin:6px 0 0;font-size:15px;font-weight:800;color:#085041}
+.dd-in{width:100%;box-sizing:border-box;min-height:48px;border:1.5px solid #cde8d8;border-radius:12px;font-size:16px;padding:0 12px;background:#fff}
+.dd-chips{display:flex;flex-wrap:wrap;gap:8px}.dd-chip{min-height:46px;padding:0 14px;border:2px solid #cfd8d3;border-radius:12px;background:#fff;font-size:15px;font-weight:800;color:#888;cursor:pointer}.dd-chip.on{background:#0b6b43;border-color:#0b6b43;color:#fff}
+.dd-ex{display:inline-flex;align-items:center;gap:4px}.dd-ex>button:last-child{width:34px;height:34px;border:0;border-radius:50%;background:#f3dede;color:#a32d2d;font-size:16px;cursor:pointer}
+.dd-add{display:grid;grid-template-columns:1fr auto;gap:8px}.dd-add button{min-height:48px;padding:0 16px;border:1.5px solid #085041;border-radius:12px;background:#fff;color:#085041;font-size:14px;font-weight:800;cursor:pointer}
+.dd-eq{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1.5px solid #f0c000;background:#fffbea;border-radius:12px;padding:10px 12px;margin:0 0 8px}.dd-eq.ok{border-color:#cde8d8;background:#f4faf7}
+.dd-eq small{display:block;font-size:12px;color:#777;margin-top:2px}.dd-eq button{min-height:40px;padding:0 12px;border:1.5px solid #085041;border-radius:10px;background:#fff;color:#085041;font-size:13px;font-weight:800;cursor:pointer;flex-shrink:0}
+.dd-mot{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.dd-mot button{min-height:38px;padding:0 11px;border:1.5px solid #cfd8d3;border-radius:10px;background:#fff;font-size:13px;font-weight:600;color:#085041;cursor:pointer}
+.dd-salvar{width:100%;min-height:50px;margin-top:14px;border:0;border-radius:12px;background:#0A6E58;color:#fff;font-size:16px;font-weight:800;cursor:pointer}
+.dd-m-l{display:flex;align-items:center;gap:6px;border-bottom:1px solid #eef2f0}.dd-m-l.on{background:#f1faf5}
+.dd-m-n{flex:1;display:flex;align-items:center;gap:10px;min-height:46px;border:0;background:none;text-align:left;font-size:14.5px;color:#1d2a25;cursor:pointer}.dd-m-n span{flex:0 0 24px;height:24px;border:2px solid #9fb3aa;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:800;color:#fff}.dd-m-l.on .dd-m-n span{background:#0b6b43;border-color:#0b6b43}
+.dd-m-r{flex-shrink:0;min-height:36px;padding:0 9px;border:1.5px solid #cfd8d3;border-radius:9px;background:#fff;font-size:12px;font-weight:700;color:#777;cursor:pointer}.dd-m-r.on{background:#fff3cd;border-color:#BA7517;color:#7a5600}
+
 .por-topo{background:linear-gradient(135deg,#085041,#0a6e57);border-radius:16px;padding:14px 16px;color:#fff;margin:0 0 10px}
 .por-t{font-size:18px;font-weight:800;margin:0}.por-s{font-size:12px;opacity:.85;margin:3px 0 8px}
 .por-cont{font-size:16px}.por-cont b{font-size:30px;font-weight:800}
@@ -23131,6 +23468,7 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
    {g:'Presença'},
    {id:'presenca',t:'Marcar presença',i:'ok'},
    {id:'alerta-presenca',t:'Radar de presença',i:'radar',badge:true},
+   {id:'datasdif',t:'Datas diferentes',i:'cal'},
    {id:'envio-presenca',t:'Enviar links de presença',i:'send'},
    {g:'Ministros'},
    {id:'ministros',t:'Todos os ministros',i:'users'},
@@ -23148,7 +23486,7 @@ body{background:radial-gradient(1200px 500px at 80% -10%,rgba(29,158,117,.07),tr
    {id:'mais',t:'Acessos e configurações',i:'gear'},
    {a:'fazerLogout',t:'Sair',i:'out'}
   ];
-  var TITULOS={portaria:'Portaria',inicio:'Início',escala:'Montar escala',presenca:'Presença',relatorios:'Relatórios',responsaveis:'Responsáveis',ministros:'Ministros',mais:'Configurações',finalizadas:'Escalas finalizadas',transmissao:'Transmitir escalas',eventos:'Eventos especiais','evento-detalhe':'Evento especial',plantao:'Plantonistas',ausencias:'Ausências',financeiro:'Financeiro',secretaria:'Secretaria',confra:'Confraternização','tel-rapido':'Telefones rápidos','envio-presenca':'Links de presença','envio-cart':'Carteirinhas','alerta-presenca':'Radar de presença',cirio:'Grade do Círio','escala-cirio':'Escala do Círio'};
+  var TITULOS={datasdif:'Datas diferentes',portaria:'Portaria',inicio:'Início',escala:'Montar escala',presenca:'Presença',relatorios:'Relatórios',responsaveis:'Responsáveis',ministros:'Ministros',mais:'Configurações',finalizadas:'Escalas finalizadas',transmissao:'Transmitir escalas',eventos:'Eventos especiais','evento-detalhe':'Evento especial',plantao:'Plantonistas',ausencias:'Ausências',financeiro:'Financeiro',secretaria:'Secretaria',confra:'Confraternização','tel-rapido':'Telefones rápidos','envio-presenca':'Links de presença','envio-cart':'Carteirinhas','alerta-presenca':'Radar de presença',cirio:'Grade do Círio','escala-cirio':'Escala do Círio'};
   var _permitidas='todas', _atual='inicio', _badges={}, _papelShell='';
   function svg(k){return '<svg viewBox="0 0 24 24">'+(ICO[k]||ICO.list)+'</svg>';}
   function desenhar(){
