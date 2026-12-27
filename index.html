@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.44.0';
+const APP_VERSAO = '21.45.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9445,6 +9445,9 @@ async function calcularAlertaPresenca(){
   const mk = d => MESES_KEY[d.getMonth()] + d.getFullYear();
   const meses = [mk(new Date(agora.getFullYear(), agora.getMonth()-1, 1)), mk(agora)];
   const resultados = []; // {tipo, hora, ddmm, dataISO, semanaLabel, responsavel, respTel, totalEscalados, totalMarcados}
+  // Missas que a Coordenação marcou como "não realizada" (cancelada / horário alterado): não entram na cobrança
+  let canceladasMap = {};
+  try{ const dc = await getDoc(doc(db,'config','missas_canceladas')); canceladasMap = dc.exists() ? (dc.data().lista||{}) : {}; }catch(e){}
 
   for(const mesKey of meses){
     const mMes = mesKey.match(/^([a-z]{3})(\d{4})$/);
@@ -9472,6 +9475,7 @@ async function calcularAlertaPresenca(){
       if(dataHora < corteDoTipo) return; // antes desse tipo de escala começar a valer — nunca alerta
       const totalEscalados = grupo.ministros.length;
       const dataISO = paraISO(ddmm);
+      if(canceladasMap[chavePresenca(dataISO, hora)]) return;   // missa não realizada: sem cobrança
       let registros = {};
       try{ const d = await getDoc(doc(db,'presencas', chavePresenca(dataISO, hora))); registros = d.exists()?(d.data().registros||{}):{}; }catch(e){}
       const totalMarcados = Object.values(registros).filter(r=>r?.status).length;
@@ -9504,7 +9508,8 @@ async function calcularAlertaPresenca(){
   resultados.sort((a,b)=> (a.dataISO+a.hora).localeCompare(b.dataISO+b.hora));
   const naoPreenchido = resultados.filter(r=>r.totalMarcados===0);
   const parcial = resultados.filter(r=>r.totalMarcados>0);
-  return { naoPreenchido, parcial };
+  const canceladas = Object.keys(canceladasMap).filter(k=>canceladasMap[k]).map(k=>Object.assign({ chave:k }, canceladasMap[k])).sort((a,b)=>String(a.dataISO||'').localeCompare(String(b.dataISO||'')));
+  return { naoPreenchido, parcial, canceladas };
 }
 
 // ===== RADAR LIGADO O TEMPO TODO (v20.91.0) =====
@@ -17284,18 +17289,62 @@ window.diagnosticarPresenca = async function(tipo, dataISO, hora, semanaNum){
   }
 };
 
+window.cancelarMissaRadar = function(tipo, dataISO, hora, ddmm, tipoLabel){
+  const ex = document.getElementById('modal-missa-canc'); if(ex) ex.remove();
+  const el = document.createElement('div');
+  el.id = 'modal-missa-canc'; el.className = 'modal-bg'; el.style.display = 'flex';
+  el.onclick = e=>{ if(e.target===el) el.remove(); };
+  const motivos = ['Feriado: não houve missa neste horário','Horário da missa foi alterado','Missa cancelada pela Basílica'];
+  el.innerHTML = `<div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><p style="font-size:17px;font-weight:800;margin:0">🚫 Missa não realizada</p><button onclick="document.getElementById('modal-missa-canc').remove()" style="border:none;background:none;font-size:26px;cursor:pointer;color:#aaa" aria-label="Fechar">×</button></div>
+    <p style="margin:0 0 12px;font-size:14px;font-weight:700">${hora} · ${tipoLabel} · ${ddmm}</p>
+    <p style="margin:0 0 10px;font-size:13px;color:#555;line-height:1.45">Esta missa deixa de ser cobrada na presença. Você pode desfazer quando quiser.</p>
+    <label style="display:block;font-size:13px;font-weight:700;color:#5b6b65;margin:0 0 6px">Motivo</label>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px">${motivos.map(m=>`<button type="button" onclick="document.getElementById('mc-motivo').value=this.innerText" style="min-height:42px;border:1.5px solid #cfd8d3;border-radius:10px;background:#fff;font-size:13.5px;font-weight:600;color:#085041;text-align:left;padding:0 12px;cursor:pointer">${m}</button>`).join('')}</div>
+    <input id="mc-motivo" type="text" maxlength="120" placeholder="Ou escreva o motivo" style="width:100%;box-sizing:border-box;min-height:48px;border:1.5px solid #cde8d8;border-radius:12px;font-size:15px;padding:0 12px;margin:0 0 12px">
+    <button type="button" onclick="confirmarMissaCancelada('${tipo}','${dataISO}','${hora}','${ddmm}','${tipoLabel}')" style="width:100%;min-height:50px;border:none;border-radius:12px;background:#0A6E58;color:#fff;font-size:16px;font-weight:800;cursor:pointer">✓ Confirmar: missa não realizada</button>
+  </div>`;
+  document.body.appendChild(el);
+};
+window.confirmarMissaCancelada = async function(tipo, dataISO, hora, ddmm, tipoLabel){
+  const motivo = (document.getElementById('mc-motivo')?.value||'').trim();
+  if(!motivo){ toast('Informe o motivo para continuar.','warn'); return; }
+  const chave = chavePresenca(dataISO, hora);
+  try{
+    await setDoc(doc(db,'config','missas_canceladas'), { lista:{ [chave]:{ tipo, dataISO, hora, ddmm, rotulo:`${hora} — ${tipoLabel} — ${ddmm}`, motivo, por:(_usuarioLogado&&_usuarioLogado.nome)||'Coordenação', em:Date.now() } } }, { merge:true });
+    document.getElementById('modal-missa-canc')?.remove();
+    toast('✓ Missa tirada da cobrança de presença.','ok');
+    renderAlertaPresenca(); _radarAtualizar();
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+};
+window.restaurarMissaRadar = async function(chave){
+  try{
+    await setDoc(doc(db,'config','missas_canceladas'), { lista:{ [chave]:null } }, { merge:true });
+    toast('✓ Missa voltou para a cobrança de presença.','ok');
+    renderAlertaPresenca(); _radarAtualizar();
+  }catch(e){ toast('Não consegui salvar. Tente de novo.','warn'); }
+};
+
 window.renderAlertaPresenca = async function(){
   const cont = document.getElementById('alerta-presenca-body');
   if(!cont) return;
   cont.innerHTML = '<p style="font-size:12px;color:#888;text-align:center;padding:20px">Verificando missas já realizadas...</p>';
   try{
     const mesKey = getMesAtual();
-    const { naoPreenchido, parcial } = await calcularAlertaPresenca();
+    const { naoPreenchido, parcial, canceladas } = await calcularAlertaPresenca();
+    const blocoCanc = (canceladas||[]).length ? `
+      <details style="margin-top:16px;background:#f6f7f6;border:1.5px solid #dfe5e1;border-radius:10px;padding:10px 12px">
+        <summary style="font-size:13px;font-weight:700;color:#555;cursor:pointer">🚫 Missas marcadas como não realizadas (${canceladas.length})</summary>
+        ${canceladas.map(c=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #e6ebe8;margin-top:8px">
+          <div style="min-width:0"><p style="margin:0;font-size:13px;font-weight:700">${String(c.rotulo||c.chave).replace(/</g,'&lt;')}</p><p style="margin:2px 0 0;font-size:12px;color:#666">Motivo: ${String(c.motivo||'').replace(/</g,'&lt;')}${c.por?` · por ${String(c.por).replace(/</g,'&lt;')}`:''}</p></div>
+          <button onclick="restaurarMissaRadar('${c.chave}')" style="flex-shrink:0;padding:8px 12px;border:1.5px solid #999;border-radius:8px;background:white;color:#555;font-size:13px;cursor:pointer">↩ Voltar a cobrar</button>
+        </div>`).join('')}
+      </details>` : '';
 
     if(!naoPreenchido.length && !parcial.length){
       cont.innerHTML = `<div style="background:#eef7f2;border:1.5px solid #cde8d8;border-radius:9px;padding:14px">
         <p style="margin:0;font-size:13px;font-weight:700;color:#1D9E75">✓ Todas as missas já realizadas este mês têm a presença completa.</p>
-      </div>`;
+      </div>` + blocoCanc;
       return;
     }
 
@@ -17306,6 +17355,7 @@ window.renderAlertaPresenca = async function(){
         <div style="flex:1;min-width:0">
           <p style="margin:0;font-size:13px;font-weight:700">${r.hora} — ${tipoLabel} — ${r.ddmm}</p>
           <p style="margin:2px 0 0;font-size:12px;color:#666">Responsável: ${r.responsavel} · ${r.totalMarcados} de ${r.totalEscalados} marcados</p>
+          <button onclick="cancelarMissaRadar('${r.tipo}','${r.dataISO}','${r.hora}','${r.ddmm}','${tipoLabel.replace(/'/g,"")}')" style="margin-top:8px;padding:7px 11px;border:1.5px solid #b9b9b9;border-radius:8px;background:white;color:#555;font-size:12.5px;font-weight:600;cursor:pointer">🚫 Missa não realizada</button>
         </div>
         <button onclick="diagnosticarPresenca('${r.tipo}','${r.dataISO}','${r.hora}','${semNumParaDiag}')" title="Ver dados crus" style="flex-shrink:0;padding:8px 10px;border:1.5px solid #999;border-radius:8px;background:white;color:#666;font-size:13px;cursor:pointer">🔍</button>
         <button onclick="cobrarPresencaResponsavel('${r.responsavel.replace(/'/g,"\\'")}','${r.tipo}','${r.hora}','${r.dataISO}',${r.tipo==='sem'?`'${semNumParaDiag}'`:'null'},${r.totalEscalados},${r.totalMarcados},'${mesKey}')" style="flex-shrink:0;padding:8px 12px;border:1.5px solid #25D366;border-radius:8px;background:#f0fdf5;color:#1ba34d;font-size:11.5px;font-weight:700;cursor:pointer">📲 Cobrar</button>
@@ -17324,7 +17374,7 @@ window.renderAlertaPresenca = async function(){
         ${parcial.map(linha).join('')}
       </div>` : '';
 
-    cont.innerHTML = blocoNao + blocoParcial;
+    cont.innerHTML = blocoNao + blocoParcial + blocoCanc;
   }catch(e){
     cont.innerHTML = `<p style="font-size:12px;color:#A32D2D;padding:10px 0">Erro ao verificar: ${e.message}</p>`;
   }
