@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.59.0';
+const APP_VERSAO = '21.60.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9329,7 +9329,18 @@ async function modoPresencaDia(partes){
   const porNome = _mapaPorNome(todosMinistros);
   const escaladosObjs = (grupo.ministros||[]).map(n=>porNome[n]).filter(Boolean);
   const dia = _diaDaIso(iso);
-  renderPainelPresencaResponsavel({ tipo:'dia', horario:hora, mesKey:_MESES_KEY_INIT[mesIdx]+ano, semana:null, responsavel:grupo.responsavel||'', escaladosObjs, datas:[{ data:`${m8[3]}/${m8[2]}`, label:`${dia} ${m8[3]}/${m8[2]}` }], todosMinistros, mesIdx, anoMesKey:ano, reforcosEsp:[] });
+  // Este link junta TODAS as datas especiais que têm esta missa (ex.: 25/12 e 01/01 às 10h), cada uma com a sua equipe
+  const datasDia = [], equipesPorData = {}, respPorData = {};
+  for(const k of Object.keys(_EXC.lista).sort()){
+    const ek = _EXC.lista[k], dk = _diaDaIso(k);
+    if(!(ek.horarios||[]).includes(hora)) continue;
+    if(ek.modelo==='domingo' ? dk==='Domingo' : _horasBaseDia(dk).includes(hora)) continue;
+    const gk = await _excEquipeDe(k, hora); if(!gk) continue;
+    const dd = `${k.slice(8,10)}/${k.slice(5,7)}`;
+    datasDia.push({ data:dd, label:`${dk} ${dd}` }); equipesPorData[dd] = gk.ministros||[]; respPorData[dd] = gk.responsavel||'';
+  }
+  if(!datasDia.length) datasDia.push({ data:`${m8[3]}/${m8[2]}`, label:`${dia} ${m8[3]}/${m8[2]}` });
+  renderPainelPresencaResponsavel({ tipo:'dia', equipesPorData, respPorData, horario:hora, mesKey:_MESES_KEY_INIT[mesIdx]+ano, semana:null, responsavel:grupo.responsavel||'', escaladosObjs, datas:datasDia, todosMinistros, mesIdx, anoMesKey:ano, reforcosEsp:[] });
 }
 // Links das missas de horário novo, na tela "Links de presença"
 async function _renderEnvioDias(){
@@ -17122,9 +17133,10 @@ function renderDatasPresencaResponsavel(){
   // presença achando que a missa era 18h, quando na real ela já tinha acontecido às 17h.
   cont.innerHTML = ctx.datas.map((dt,i)=>{
     const _trH = _transfPorDia(dt.data, (dt.label||'').split(' ')[0], ctx.horario);
-    const _eqD = (()=>{ try{ const e = _excPorDia(dt.data, (dt.label||'').split(' ')[0]), c = e && e.equipes && e.equipes[ctx.horario]; return (c && c.responsavel && c.responsavel!==ctx.responsavel) ? c.responsavel : ''; }catch(er){ return ''; } })();
-    const horaReal = _trH ? ` <span style="font-size:11px;color:#BA7517;font-weight:700">(missa transferida para as ${_trH})</span>${_eqD?` <span style="font-size:11px;color:#555;font-weight:700">· Resp. nesta data: ${_eqD}</span>`:''}` : (ctx.horario==='18:00h' && (dt.label||'').startsWith('Sábado'))
-      ? ' <span style="font-size:11px;color:#BA7517;font-weight:700">(missa é às 17h, não 18h)</span>' : '';
+    const _eqD = (()=>{ try{ const e = _excPorDia(dt.data, (dt.label||'').split(' ')[0]), c = e && e.equipes && e.equipes[ctx.horario]; const rp = (ctx.respPorData && ctx.respPorData[dt.data]) || (c && c.responsavel) || ''; return (rp && rp!==ctx.responsavel) ? rp : ''; }catch(er){ return ''; } })();
+    const _rpTxt = _eqD ? ` <span style="font-size:11px;color:#555;font-weight:700">· Resp. nesta data: ${_eqD}</span>` : '';
+    const horaReal = (_trH ? ` <span style="font-size:11px;color:#BA7517;font-weight:700">(missa transferida para as ${_trH})</span>` : ((ctx.horario==='18:00h' && (dt.label||'').startsWith('Sábado'))
+      ? ' <span style="font-size:11px;color:#BA7517;font-weight:700">(missa é às 17h, não 18h)</span>' : '')) + _rpTxt;
     const _cc = _prCancDe(dt, ctx.horario);
     if(_cc) return `<div class="card" style="margin-bottom:10px;background:#f4f4f2;border:1.5px dashed #bbb">
       <p style="font-size:14px;font-weight:700;color:#777;margin:0">${dt.label}</p>
@@ -17189,6 +17201,9 @@ window.toggleDataPresenca = async function(i){
 
 // Escalados de uma data: o reforço fixo (Quinta 18h, Sábado 12h/17h) só aparece no dia da semana dele.
 function _prEscaladosDaData(ctx, dt){
+  if(ctx.equipesPorData && dt && ctx.equipesPorData[dt.data]){
+    return ctx.equipesPorData[dt.data].map(n=>(ctx.todosMinistros||[]).find(m=>m.nome===n)).filter(Boolean);
+  }
   const lab = (dt && dt.label) || '';
   const base = ctx.escaladosObjs.filter(m=>!(m.ehReforco && m.reforcoDia) || lab.startsWith(m.reforcoDia));
   // equipe escolhida para esta data (Datas diferentes) substitui a da escala
