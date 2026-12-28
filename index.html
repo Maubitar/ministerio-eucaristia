@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.58.0';
+const APP_VERSAO = '21.59.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9026,6 +9026,8 @@ function _horasBaseDia(dia){ return dia==='Domingo' ? MISSAS_DOM : (MISSAS_SEM_D
 function _horasDaData(iso, dia){ const e = _excDe(iso); return e ? [...(e.horarios||[])].sort() : [..._horasBaseDia(dia||_diaDaIso(iso))]; }
 function _missaAcontece(iso, hora){ const e = _excDe(iso); return !e || (e.horarios||[]).includes(hora); }
 function _excMkDe(iso){ return _MESES_KEY_INIT[parseInt(iso.slice(5,7))-1] + iso.slice(0,4); }
+function _MESES_NOME_DD(mk){ const N = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro']; const i = _MESES_KEY_INIT.indexOf(mk.slice(0,3)); return i>=0 ? N[i]+' de '+mk.slice(3) : mk; }
+function _domMkDe(iso){ const d = new Date(iso+'T12:00:00'); d.setDate(d.getDate() - d.getDay()); return _MESES_KEY_INIT[d.getMonth()] + d.getFullYear(); }
 // Escala dominical em vigor numa data: vale a do mês do último domingo (ex.: 01/01 usa a escala de dezembro, pois a de janeiro só começa em 03/01).
 // Se faltar equipe num horário, completa com a escala do mês da própria data e, por fim, a do mês seguinte.
 async function _escalaDomDe(iso){
@@ -9218,6 +9220,7 @@ function ddDesenhar(){
     ${iso?`<p class="dd-dia">${dia}</p>
       <label class="dd-l">Este dia segue</label>
       <div class="dd-mod"><button type="button" class="${dom?'on':''}" onclick="ddModelo('domingo')"><b>📖 Preceito dominical</b><small>Horários e equipes da escala de domingo</small></button><button type="button" class="${dom?'':'on'}" onclick="ddModelo('semana')"><b>📅 Dia normal com ajustes</b><small>Horários da semana, com mudanças</small></button></div>
+      ${dom && dia!=='Domingo' ? `<p class="dd-ds" style="background:#eef7f2;border-radius:10px;padding:8px 10px;color:#0b6b43;font-weight:700">📖 Esta data entra no link dominical de ${_MESES_NOME_DD(_domMkDe(iso))}, o mesmo que os responsáveis já têm.</p>` : ''}
       <label class="dd-l">Missas que acontecem neste dia</label>
       <p class="dd-ds">${dom?'Toque nos horários que o clero definiu.':'Toque para desmarcar o horário que não vai ter missa.'}</p>
       <div class="dd-chips">${base.map(chip).join('')}${_dd.extras.slice().sort().map(h=>`<span class="dd-ex">${chip(h)}<button type="button" onclick="ddRemExtra('${h}')" aria-label="Remover horário">✕</button></span>`).join('')}</div>
@@ -9336,12 +9339,13 @@ async function _renderEnvioDias(){
   for(const iso of Object.keys(_EXC.lista).sort()){
     if(iso < hoje) continue;
     const e = _EXC.lista[iso], dia = _diaDaIso(iso), base = _horasBaseDia(dia);
-    for(const h of (e.horarios||[]).filter(x=> e.modelo==='domingo' ? dia!=='Domingo' : !base.includes(x))){
+    for(const h of (e.horarios||[]).filter(x=> e.modelo==='domingo' ? (dia!=='Domingo' && !MISSAS_DOM.includes(x)) : !base.includes(x))){
       const g = await _excEquipeDe(iso, h); if(!g || !g.responsavel) continue;
       out += _linhaEnvioPresenca(h, g.responsavel, `${APP_URL}/?presresp=dia-${iso.replace(/-/g,'')}-${_horarioParaCodigo(h)}`, '', `📅 ${dia} ${_ddBR(iso).slice(0,5)} · ⏰ ${h}`);
     }
   }
-  c.innerHTML = out || '<p style="font-size:12px;color:#888;padding:8px 0">Nenhuma missa de data diferente com responsável definido. Use o menu "Datas diferentes".</p>';
+  const temDom = Object.keys(_EXC.lista).some(k=>k>=hoje && _EXC.lista[k].modelo==='domingo');
+  c.innerHTML = out || (temDom ? '<p style="font-size:12px;color:#5b6b65;padding:8px 0">📖 As datas de preceito dominical já estão dentro do link dominical do mês. Não precisa enviar link novo.</p>' : '<p style="font-size:12px;color:#888;padding:8px 0">Nenhuma missa de data diferente com responsável definido. Use o menu "Datas diferentes".</p>');
 }
 
 // Retorna a lista de horários de missa para um dia da semana
@@ -16947,6 +16951,15 @@ async function modoPresencaResponsavel(codigo){
       const [dd0,mm0] = dt.data.split('/'), iso0 = `${_anoDaDataVizinha(parseInt(mm0), mesIdx+1, ano)}-${mm0}-${dd0}`;
       return _missaPadrao(iso0, horario, tipo==='dom' ? 'Domingo' : (dt.label||'').split(' ')[0]);
     });
+    // Datas de preceito dominical em dia de semana (ex.: 01/01) entram no link dominical do mês da escala em vigor, sem precisar de link novo
+    if(tipo==='dom'){
+      Object.keys(_EXC.lista).sort().forEach(iso=>{
+        const e = _EXC.lista[iso], dia = _diaDaIso(iso);
+        if(e.modelo!=='domingo' || dia==='Domingo' || !(e.horarios||[]).includes(horario) || _domMkDe(iso)!==mesKey) return;
+        const dd = iso.slice(8,10)+'/'+iso.slice(5,7);
+        if(!datas.some(x=>x.data===dd)) datas.push({ data:dd, label:`${dia} ${dd}` });
+      });
+    }
     if(!datas.length){
       document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;color:#A32D2D;text-align:center;padding:20px">Não encontrei datas para esse horário nesse período.<br>Fale com a Coordenação MESCE.</div>';
       return;
