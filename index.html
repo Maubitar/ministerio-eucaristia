@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.61.0';
+const APP_VERSAO = '21.62.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9315,35 +9315,45 @@ window.ddEquipeOk = function(){
   document.getElementById('modal-dd-eq')?.remove(); ddDesenhar();
 };
 // Link de presença de uma missa de horário novo (?presresp=dia-AAAAMMDD-0800h)
-async function modoPresencaDia(partes){
-  const erro = m=>{ document.body.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;color:#A32D2D;text-align:center;padding:20px">${m}<br>Fale com a Coordenação MESCE.</div>`; };
+// Missas das datas especiais (Datas diferentes), cada uma com a sua equipe. soHora: só as missas desse horário que têm link próprio
+async function _missasDatasEspeciais(soHora){
   await _excGarantir(true);
-  // Um único link reúne TODAS as missas das datas especiais (24/12, 25/12, 31/12, 01/01...). Links antigos "dia-AAAAMMDD-HHMMh" abrem o mesmo painel.
-  const hoje = new Date(); hoje.setDate(hoje.getDate()-10);
-  const corte = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}-${String(hoje.getDate()).padStart(2,'0')}`;
-  const datasDia = [], equipesPorData = {}, respPorData = {};
+  const d0 = new Date(); d0.setDate(d0.getDate()-10);
+  const corte = `${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,'0')}-${String(d0.getDate()).padStart(2,'0')}`;
+  const datas = [], equipesPorData = {}, respPorData = {};
   for(const iso of Object.keys(_EXC.lista).sort()){
     if(iso < corte) continue;
     const e = _EXC.lista[iso], dia = _diaDaIso(iso), baseSem = _horasBaseDia(dia);
     let semDoDia = null;
     for(const h of [...(e.horarios||[])].sort()){
-      let g = null;
+      if(soHora && h!==soHora) continue;
       const ehSemanaBase = e.modelo!=='domingo' && baseSem.includes(h);
-      if(ehSemanaBase){
-        if(!semDoDia) semDoDia = await _equipeSemanalBase(iso);
-        g = _equipeDaData(iso, h, semDoDia[h]);
-      } else g = await _excEquipeDe(iso, h);
+      if(soHora && (ehSemanaBase || (e.modelo==='domingo' && dia!=='Domingo' && MISSAS_DOM.includes(h)))) continue;   // essas já estão nos links da semana / dominical
+      let g = null;
+      if(ehSemanaBase){ if(!semDoDia) semDoDia = await _equipeSemanalBase(iso); g = _equipeDaData(iso, h, semDoDia[h]); }
+      else g = await _excEquipeDe(iso, h);
       if(!g || !(g.ministros||[]).length) continue;
       const dd = `${iso.slice(8,10)}/${iso.slice(5,7)}`, real = _horaReal(iso, h);
-      datasDia.push({ data:dd, iso, hora:h, label:`${dia} ${dd} · Missa das ${real}`, ordem:iso+h });
+      datas.push({ data:dd, iso, hora:h, label: soHora ? `${dia} ${dd}` : `${dia} ${dd} · Missa das ${real}` });
       equipesPorData[`${dd}|${h}`] = g.ministros; respPorData[`${dd}|${h}`] = g.responsavel||'';
     }
   }
-  if(!datasDia.length){ erro('Não há missas de datas especiais cadastradas.'); return; }
+  return { datas, equipesPorData, respPorData };
+}
+async function modoPresencaDia(partes){
+  const erro = m=>{ document.body.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;min-height:100vh;font-family:sans-serif;color:#A32D2D;text-align:center;padding:20px">${m}<br>Fale com a Coordenação MESCE.</div>`; };
+  const todas = partes[1]==='todas';
+  const mh = String(partes[2]||'').match(/^(\d\d)(\d\d)h$/);
+  if(!todas && !mh){ erro('Link inválido.'); return; }
+  const hora = todas ? '' : `${mh[1]}:${mh[2]}h`;
+  // "dia-todas": painel da coordenação com todas as missas das datas especiais. "dia-AAAAMMDD-HHMMh": só as missas daquele horário (cada responsável vê só a sua).
+  const { datas, equipesPorData, respPorData } = await _missasDatasEspeciais(todas ? '' : hora);
+  if(!datas.length){ erro('Esta missa não está mais na programação.'); return; }
   let todosMinistros = [];
   try{ const snap = await _lerMinistrosDocs(); todosMinistros = snap.docs.map(dd=>({id:dd.id, ...dd.data()})); }catch(er){}
-  const prim = datasDia[0], ano = parseInt(prim.iso.slice(0,4)), mesIdx = parseInt(prim.iso.slice(5,7))-1;
-  renderPainelPresencaResponsavel({ tipo:'dia', hub:true, equipesPorData, respPorData, horario:prim.hora, mesKey:_MESES_KEY_INIT[mesIdx]+ano, semana:null, responsavel:'', escaladosObjs:[], datas:datasDia, todosMinistros, mesIdx, anoMesKey:ano, reforcosEsp:[] });
+  const prim = datas[0], ano = parseInt(prim.iso.slice(0,4)), mesIdx = parseInt(prim.iso.slice(5,7))-1;
+  const respLink = todas ? '' : (respPorData[`${prim.data}|${prim.hora}`] || '');
+  renderPainelPresencaResponsavel({ tipo:'dia', hub:todas, equipesPorData, respPorData, horario:todas ? prim.hora : hora, mesKey:_MESES_KEY_INIT[mesIdx]+ano, semana:null, responsavel:respLink, escaladosObjs:[], datas, todosMinistros, mesIdx, anoMesKey:ano, reforcosEsp:[] });
 }
 // Links das missas de horário novo, na tela "Links de presença"
 async function _renderEnvioDias(){
@@ -9351,9 +9361,20 @@ async function _renderEnvioDias(){
   await _excGarantir(true);
   const hoje = _ddHoje(), futuras = Object.keys(_EXC.lista).filter(k=>k>=hoje).sort();
   if(!futuras.length){ c.innerHTML = '<p style="font-size:12px;color:#888;padding:8px 0">Nenhuma data especial cadastrada. Use o menu "Datas diferentes".</p>'; return; }
-  const datas = futuras.map(k=>`${_diaDaIso(k)} ${_ddBR(k).slice(0,5)}`).join(' · ');
-  c.innerHTML = _linhaEnvioPresenca('', 'Todas as missas', `${APP_URL}/?presresp=dia-todas`, '', `📅 Datas especiais: ${datas}`) +
-    '<p style="font-size:12px;color:#5b6b65;padding:6px 0 0">Um link só para todas as datas especiais. Quem já tem os links de domingo e da semana não precisa de nada novo.</p>';
+  // Horários novos (que não existem na semana nem no domingo): um link por horário, com todas as datas daquele horário
+  const porHora = {};
+  for(const iso of futuras){
+    const e = _EXC.lista[iso], dia = _diaDaIso(iso), base = _horasBaseDia(dia);
+    for(const h of (e.horarios||[])){
+      if(e.modelo==='domingo' ? (dia==='Domingo' || MISSAS_DOM.includes(h)) : base.includes(h)) continue;
+      const g = await _excEquipeDe(iso, h); if(!g || !g.responsavel) continue;
+      (porHora[h] = porHora[h] || { iso, resp:g.responsavel, datas:[] }).datas.push(_ddBR(iso).slice(0,5));
+    }
+  }
+  const linhas = Object.keys(porHora).sort().map(h=>_linhaEnvioPresenca(h, porHora[h].resp, `${APP_URL}/?presresp=dia-${porHora[h].iso.replace(/-/g,'')}-${_horarioParaCodigo(h)}`, '', `📅 Datas especiais · ⏰ ${h} · ${porHora[h].datas.join(', ')}`)).join('');
+  c.innerHTML = linhas
+    + `<p style="font-size:12px;color:#5b6b65;padding:8px 0 4px">📖 Missas de preceito dominical (ex.: 01/01) já estão no link dominical do mês. Missas de horário da semana (ex.: 18h passando para 20h) já estão no link da semana. Não precisa enviar nada novo para elas.</p>`
+    + _linhaEnvioPresenca('', 'Coordenação', `${APP_URL}/?presresp=dia-todas`, '', '📋 Todas as missas das datas especiais (painel da coordenação)');
 }
 // Retorna a lista de horários de missa para um dia da semana
 function horariosDoDia(diaSemana){
