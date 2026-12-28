@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.62.0';
+const APP_VERSAO = '21.63.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9316,7 +9316,7 @@ window.ddEquipeOk = function(){
 };
 // Link de presença de uma missa de horário novo (?presresp=dia-AAAAMMDD-0800h)
 // Missas das datas especiais (Datas diferentes), cada uma com a sua equipe. soHora: só as missas desse horário que têm link próprio
-async function _missasDatasEspeciais(soHora){
+async function _missasDatasEspeciais(soHora, incluirBase){
   await _excGarantir(true);
   const d0 = new Date(); d0.setDate(d0.getDate()-10);
   const corte = `${d0.getFullYear()}-${String(d0.getMonth()+1).padStart(2,'0')}-${String(d0.getDate()).padStart(2,'0')}`;
@@ -9328,7 +9328,7 @@ async function _missasDatasEspeciais(soHora){
     for(const h of [...(e.horarios||[])].sort()){
       if(soHora && h!==soHora) continue;
       const ehSemanaBase = e.modelo!=='domingo' && baseSem.includes(h);
-      if(soHora && (ehSemanaBase || (e.modelo==='domingo' && dia!=='Domingo' && MISSAS_DOM.includes(h)))) continue;   // essas já estão nos links da semana / dominical
+      if(soHora && ehSemanaBase && !incluirBase) continue;   // missa de horário da semana: está no link da semana
       let g = null;
       if(ehSemanaBase){ if(!semDoDia) semDoDia = await _equipeSemanalBase(iso); g = _equipeDaData(iso, h, semDoDia[h]); }
       else g = await _excEquipeDe(iso, h);
@@ -9347,7 +9347,8 @@ async function modoPresencaDia(partes){
   if(!todas && !mh){ erro('Link inválido.'); return; }
   const hora = todas ? '' : `${mh[1]}:${mh[2]}h`;
   // "dia-todas": painel da coordenação com todas as missas das datas especiais. "dia-AAAAMMDD-HHMMh": só as missas daquele horário (cada responsável vê só a sua).
-  const { datas, equipesPorData, respPorData } = await _missasDatasEspeciais(todas ? '' : hora);
+  let { datas, equipesPorData, respPorData } = await _missasDatasEspeciais(todas ? '' : hora);
+  if(!datas.length && !todas) ({ datas, equipesPorData, respPorData } = await _missasDatasEspeciais(hora, true));   // nunca deixa o responsável sem a sua missa
   if(!datas.length){ erro('Esta missa não está mais na programação.'); return; }
   let todosMinistros = [];
   try{ const snap = await _lerMinistrosDocs(); todosMinistros = snap.docs.map(dd=>({id:dd.id, ...dd.data()})); }catch(er){}
