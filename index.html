@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.57.0';
+const APP_VERSAO = '21.58.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9026,13 +9026,28 @@ function _horasBaseDia(dia){ return dia==='Domingo' ? MISSAS_DOM : (MISSAS_SEM_D
 function _horasDaData(iso, dia){ const e = _excDe(iso); return e ? [...(e.horarios||[])].sort() : [..._horasBaseDia(dia||_diaDaIso(iso))]; }
 function _missaAcontece(iso, hora){ const e = _excDe(iso); return !e || (e.horarios||[]).includes(hora); }
 function _excMkDe(iso){ return _MESES_KEY_INIT[parseInt(iso.slice(5,7))-1] + iso.slice(0,4); }
+// Escala dominical em vigor numa data: vale a do mês do último domingo (ex.: 01/01 usa a escala de dezembro, pois a de janeiro só começa em 03/01).
+// Se faltar equipe num horário, completa com a escala do mês da própria data e, por fim, a do mês seguinte.
+async function _escalaDomDe(iso){
+  const d = new Date(iso+'T12:00:00'); d.setDate(d.getDate() - d.getDay());
+  const mkDe = x=>_MESES_KEY_INIT[x.getMonth()] + x.getFullYear();
+  const prox = new Date(iso+'T12:00:00'); prox.setDate(1); prox.setMonth(prox.getMonth()+1);
+  const chaves = [...new Set([mkDe(d), _excMkDe(iso), mkDe(prox)])];
+  const out = {};
+  for(const mk of chaves){
+    let doc_ = null; try{ doc_ = await _lerEscalaDocRaw('escala_dom_'+mk); }catch(e){}
+    if(!doc_) continue;
+    Object.keys(doc_).forEach(h=>{ if(/^\d\d:\d\dh$/.test(h) && !out[h] && ((doc_[h]||{}).ministros||[]).length) out[h] = doc_[h]; });
+  }
+  return out;
+}
 // Equipe de uma missa de data diferente: equipe própria do dia, ou (preceito dominical) a da escala dominical do mês.
 async function _excEquipeDe(iso, hora){
   const e = _excDe(iso); if(!e) return null;
   const c = e.equipes && e.equipes[hora];
   if(c && (c.ministros||[]).length) return c;
   if(e.modelo==='domingo' && MISSAS_DOM.includes(hora)){
-    try{ const d = await _lerEscalaDocRaw('escala_dom_'+_excMkDe(iso)); const g = d && d[hora]; if(g && (g.ministros||[]).length) return { ministros:[...g.ministros], responsavel:g.responsavel||'' }; }catch(er){}
+    try{ const d = await _escalaDomDe(iso); const g = d && d[hora]; if(g && (g.ministros||[]).length) return { ministros:[...g.ministros], responsavel:g.responsavel||'' }; }catch(er){}
   }
   return null;
 }
@@ -9114,7 +9129,7 @@ function _ddBaseAtual(){ return !_dd.iso ? [] : (_dd.modelo==='domingo' ? MISSAS
 async function _ddCarregarDom(){
   _dd.dom = {};
   if(!_dd.iso) return;
-  try{ _dd.dom = await _lerEscalaDocRaw('escala_dom_'+_excMkDe(_dd.iso)) || {}; }catch(e){}
+  try{ _dd.dom = await _escalaDomDe(_dd.iso) || {}; }catch(e){}
   _dd.baseEq = {};
   try{ _dd.baseEq = await _equipeSemanalBase(_dd.iso); }catch(e){}
 }
