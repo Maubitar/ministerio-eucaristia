@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.53.0';
+const APP_VERSAO = '21.55.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -9135,13 +9135,6 @@ window.ddModelo = function(m){
   ddDesenhar();
 };
 window.ddAlt = function(h){ if(_dd.sel.has(h)){ _dd.sel.delete(h); delete _dd.transf[h]; } else _dd.sel.add(h); ddDesenhar(); };
-window.ddTransfDe = function(h){ _dd._tdo = h; };
-window.ddTransfAdd = function(){
-  const o = document.getElementById('dd-tr-de')?.value, v = document.getElementById('dd-tr-para')?.value;
-  if(!o || !v){ toast('Escolha a missa e o novo horário.','warn'); return; }
-  const novo = v+'h'; if(novo===o){ toast('O novo horário é igual ao atual.','warn'); return; }
-  _dd.transf[o] = novo; _dd.sel.add(o); ddDesenhar();
-};
 window.ddCopiarEquipe = function(h, b){
   const g = (_dd.baseEq||{})[b]; if(!g || !(g.ministros||[]).length) return;
   _dd.equipes[h] = { ministros:[...g.ministros], responsavel:g.responsavel||'' }; ddDesenhar();
@@ -9171,7 +9164,18 @@ window.ddEquipeLimpar = function(h){ delete _dd.equipes[h]; ddDesenhar(); };
 window.ddMotivoDigitado = function(v){ _dd.motivo = v; };
 window.ddEquipeBusca = function(v){ _ddEq.busca = v; ddEquipeLista(); };
 window.ddMotivo = function(t){ const i = document.getElementById('dd-motivo'); if(i){ i.value = t; _dd.motivo = t; } };
+// Horário da semana desmarcado + horário novo sem equipe = a mesma missa mudou de horário (equipe e link continuam os mesmos)
+function _ddNormalizar(){
+  if(!_dd || _dd.modelo!=='semana' || !_dd.iso) return;
+  const base = _ddBaseAtual(), livres = base.filter(b=>!_dd.sel.has(b) && !_dd.transf[b]);
+  const ex = _dd.extras.filter(x=>_dd.sel.has(x) && !(_dd.equipes[x] && (_dd.equipes[x].ministros||[]).length));
+  if(livres.length===1 && ex.length===1){
+    _dd.extras = _dd.extras.filter(x=>x!==ex[0]); _dd.sel.delete(ex[0]); _dd.transf[livres[0]] = ex[0]; _dd.sel.add(livres[0]);
+    toast(`A missa das ${livres[0]} passou para as ${ex[0]}: mesma equipe e mesmo link.`,'ok');
+  }
+}
 function ddDesenhar(){
+  _ddNormalizar();
   const ex = document.getElementById('modal-dd'); const rolagem = ex ? ex.querySelector('.modal-box')?.scrollTop : 0; if(ex) ex.remove();
   const el = document.createElement('div'); el.id = 'modal-dd'; el.className = 'modal-bg'; el.style.display = 'flex';
   el.onclick = e=>{ if(e.target===el) el.remove(); };
@@ -9197,16 +9201,16 @@ function ddDesenhar(){
       <label class="dd-l">Missas que acontecem neste dia</label>
       <p class="dd-ds">${dom?'Toque nos horários que o clero definiu.':'Toque para desmarcar o horário que não vai ter missa.'}</p>
       <div class="dd-chips">${base.map(chip).join('')}${_dd.extras.slice().sort().map(h=>`<span class="dd-ex">${chip(h)}<button type="button" onclick="ddRemExtra('${h}')" aria-label="Remover horário">✕</button></span>`).join('')}</div>
-      ${(()=>{ const cand = [...base].filter(h=>!_dd.transf[h]).sort((a,b)=> (_dd.sel.has(a)?1:0)-(_dd.sel.has(b)?1:0) || a.localeCompare(b)); const tr = Object.keys(_dd.transf).sort();
-        return `<label class="dd-l">🔁 Missa mudou de horário (mesma equipe)</label>
-        <p class="dd-ds">Ex.: a missa das 18:00h passou para as 20:00h. Escolha a missa, digite o novo horário e toque em Passar. Mesma equipe e mesmo link.</p>
+      ${(()=>{ const tr = Object.keys(_dd.transf).sort();
+        return `${tr.length?`<label class="dd-l">🔁 Missa que mudou de horário (mesma equipe e mesmo link)</label>`:''}
         ${tr.map(o=>{ const be = (dom ? (_dd.dom||{})[o] : (_dd.baseEq||{})[o]) || {}, nb = (be.ministros||[]).length, rf = (_dd.reforcos||{})[o]||[];
           return `<div class="dd-eq ok" style="flex-direction:column;align-items:stretch;gap:8px"><div><b>${o} → ${_dd.transf[o]}</b><small>${nb?`Mesma equipe das ${o}: ${nb} ministro(s) · Resp.: ${_porEsc(be.responsavel||'—')}`:`A escala das ${o} deste dia ainda não está montada`}</small>
             ${nb?`<small style="display:block;margin-top:4px;color:#3b4a44">${(be.ministros||[]).map(_porEsc).join(', ')}</small>`:''}
             ${rf.length?`<small style="display:block;margin-top:4px;color:#7a5600;font-weight:700">＋ Reforço: ${rf.map(_porEsc).join(', ')}</small>`:''}</div>
             <div class="dd-eqb" style="display:flex;flex-direction:row;gap:8px;width:100%"><button type="button" style="flex:0 0 calc(60% - 4px);min-width:0" onclick="ddReforco('${o}')">＋ ${rf.length?'Alterar reforço':'Colocar reforço'}</button><button type="button" class="dd-sec" style="flex:0 0 calc(40% - 4px);min-width:0" onclick="ddTransfRem('${o}')">Desfazer</button></div></div>`; }).join('')}
-        ${cand.length?`<div class="dd-add" style="flex-wrap:wrap"><select id="dd-tr-de" class="dd-in" style="flex:1;min-width:110px">${cand.map(h=>`<option value="${h}">Das ${h}</option>`).join('')}</select><input id="dd-tr-para" type="time" class="dd-in" style="flex:1;min-width:110px"><button type="button" onclick="ddTransfAdd()">Passar</button></div>`:''}`; })()}
+        `; })()}
       <label class="dd-l">Adicionar outro horário</label>
+      <p class="dd-ds">Para mudar o horário de uma missa: desmarque o horário antigo e adicione o novo aqui. A equipe e o link continuam os mesmos.</p>
       <div class="dd-add"><input id="dd-novo-h" type="time" class="dd-in"><button type="button" onclick="ddAddHora()">＋ Adicionar</button></div>
       ${linhasEq?`<label class="dd-l">Equipe de cada missa</label>${linhasEq}`:''}
       <label class="dd-l">Motivo</label>
