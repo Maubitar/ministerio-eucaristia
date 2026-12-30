@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.63.0';
+const APP_VERSAO = '21.64.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -7597,7 +7597,7 @@ async function _sugAtualizarBanner(tipo, key, horas){
     alvo.innerHTML = `<div style="background:linear-gradient(135deg,#e8f6ef,#e6f1fb);border:1.5px solid #9fd5bd;border-radius:14px;padding:13px;margin-bottom:12px">
       <p style="font-size:15px;font-weight:800;color:#085041;margin:0 0 4px">💡 Assistente de escala</p>
       <p style="font-size:12.5px;color:#345;margin:0 0 9px;line-height:1.45">${itens.length ? `Tenho sugestões para ${itens.length} horário(s) com vagas abertas.` : 'Nenhum horário com vagas abertas no momento.'}</p>
-      <div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:${itens.length?9:0}px">${btn('abrirRascunho()','🪄 Montar rascunho','#BA7517')}${btn('abrirConferencia()','✅ Conferir escala','#185FA5')}${btn('abrirOndeEsta()','🔎 Onde está escalado?','#6b3fa0')}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:${itens.length?9:0}px">${btn('abrirRascunho()','🪄 Montar rascunho','#BA7517')}${btn('abrirConferencia()','✅ Conferir escala','#185FA5')}${btn('abrirOndeEsta()','🔎 Onde está escalado?','#6b3fa0')}${btn('abrirQuemServiu()','📋 Consultar escalados','#0f6e56')}</div>
       ${itens.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px">${itens.map(i=>`<button onclick="abrirSugestoes('${key}','${i.h}','${tipo}')" style="padding:8px 12px;border:none;border-radius:20px;background:#085041;color:white;font-size:13px;font-weight:700;cursor:pointer">${i.h} · faltam ${i.vagas}</button>`).join('')}</div>` : ''}
     </div>`;
   }catch(e){}
@@ -7631,6 +7631,103 @@ function _sugModal(id, html){
   el.style.display = 'flex';
 }
 window.sugFecharModal = function(id){ const el = document.getElementById(id); if(el) el.style.display='none'; };
+
+
+// ----- 📋 Consultar escalados (v21.64.0) — "quem serviu na missa X do mês Y", com responsável, dentro da tela de escala -----
+const _qsEsc = x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+let _qsDocs = null, _qsCtx = null, _qsSeq = 0;
+function _qsMk(ord){ return MESES_KEY[ord%12] + Math.floor(ord/12); }
+function _qsHorasPadrao(tipo){ return tipo==='dom' ? MISSAS_DOM.slice() : ['07:00h','09:00h','12:00h','18:00h']; }
+function _qsHorasDoMes(tipo, ord){
+  const set = new Set(_qsHorasPadrao(tipo));
+  (_qsDocs||[]).filter(p=>p.ord===ord && p.tipo===tipo).forEach(p=>Object.keys(p.dados||{}).forEach(h=>{ if(/^\d{2}:\d{2}h$/.test(h)) set.add(h); }));
+  return [...set].sort();
+}
+window.abrirQuemServiu = async function(){
+  const tipo = document.getElementById('esc-tipo')?.value === 'sem' ? 'sem' : 'dom';
+  _sugModal('modal-qs', `<p style="font-size:18px;font-weight:800;color:#0f6e56;margin:0 0 6px">📋 Consultar escalados</p><p style="font-size:13px;color:#666">Carregando as escalas salvas...</p>`);
+  const per = [];
+  try{
+    const snap = await getDocs(collection(db,'escalas'));
+    snap.docs.forEach(d=>{ const pp = _sugParseKey(d.id); if(pp) per.push({ id:d.id, ...pp, dados:d.data()||{} }); });
+  }catch(e){}
+  _qsDocs = per;
+  const meses = [...new Set(per.map(p=>p.ord))].sort((a,b)=>b-a);
+  const mk = getMesAtual(); const atual = _sugOrdMes(mk.slice(0,3), mk.slice(3));
+  const ord = meses.includes(atual-1) ? atual-1 : (meses.find(o=>o!==atual) ?? meses[0]);
+  _qsCtx = { ord, tipo, hora:'todas', sem:'todas', grupos:[] };
+  _qsRender();
+};
+window.qsSet = function(campo, valor){
+  if(!_qsCtx) return;
+  _qsCtx[campo] = (campo==='ord') ? parseInt(valor) : valor;
+  if(campo==='tipo'){ _qsCtx.hora = 'todas'; _qsCtx.sem = 'todas'; }
+  _qsRender();
+};
+async function _qsRender(){
+  const c = _qsCtx; if(!c) return;
+  const seq = ++_qsSeq;
+  const mk = _qsMk(c.ord);
+  let D = { dom:[], sem:{} };
+  try{ D = await _ondeDatasMes(mk); }catch(e){}
+  if(seq!==_qsSeq || !_qsCtx) return;
+  const docs = (_qsDocs||[]).filter(p=>p.ord===c.ord && p.tipo===c.tipo).sort((a,b)=>a.sem-b.sem);
+  const horasSel = c.hora==='todas' ? _qsHorasDoMes(c.tipo, c.ord) : [c.hora];
+  const D3 = x=>`${_ONDE_DIA3[x.dia]||x.dia} ${x.data}`;
+  const grupos = [];
+  docs.forEach(p=>{
+    if(c.tipo==='sem' && c.sem!=='todas' && String(p.sem)!==String(c.sem)) return;
+    horasSel.forEach(h=>{
+      const g = (p.dados||{})[h]; const nomes = ((g&&g.ministros)||[]).slice().sort((a,b)=>a.localeCompare(b,'pt-BR'));
+      if(!nomes.length && c.hora==='todas') return;
+      let titulo, sub;
+      if(c.tipo==='dom'){ titulo = `Dominical · ${h}`; sub = D.dom.length ? 'Domingos '+D.dom.join(', ') : ''; }
+      else { const dias = D.sem[p.sem]||[]; titulo = `${p.sem}ª semana · ${h}`; sub = dias.length ? `${D3(dias[0])} a ${D3(dias[dias.length-1])}` : ''; }
+      grupos.push({ titulo, sub, nomes, resp:(g&&g.responsavel)||'' });
+    });
+  });
+  c.grupos = grupos;
+  const meses = [...new Set((_qsDocs||[]).map(p=>p.ord))].sort((a,b)=>b-a);
+  const selSt = 'width:100%;padding:11px 10px;font-size:15px;font-weight:700;border:1.5px solid #9fd5bd;border-radius:10px;background:white;color:#085041';
+  const opt = (v,t,sel)=>`<option value="${v}" ${sel?'selected':''}>${t}</option>`;
+  const semsDoMes = [...new Set(docs.map(p=>p.sem))];
+  const filtros = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+    <label style="font-size:12px;font-weight:700;color:#555">Mês<select onchange="qsSet('ord',this.value)" style="${selSt}">${meses.map(o=>opt(o,_ondeNomeMes(_qsMk(o)),o===c.ord)).join('')}</select></label>
+    <label style="font-size:12px;font-weight:700;color:#555">Escala<select onchange="qsSet('tipo',this.value)" style="${selSt}">${opt('dom','Dominical',c.tipo==='dom')}${opt('sem','Semanal',c.tipo==='sem')}</select></label>
+    <label style="font-size:12px;font-weight:700;color:#555">Horário<select onchange="qsSet('hora',this.value)" style="${selSt}">${opt('todas','Todos os horários',c.hora==='todas')}${_qsHorasDoMes(c.tipo,c.ord).map(h=>opt(h,h,h===c.hora)).join('')}</select></label>
+    ${c.tipo==='sem' ? `<label style="font-size:12px;font-weight:700;color:#555">Semana<select onchange="qsSet('sem',this.value)" style="${selSt}">${opt('todas','Todas as semanas',c.sem==='todas')}${semsDoMes.map(n=>opt(n,n+'ª semana',String(n)===String(c.sem))).join('')}</select></label>` : '<div></div>'}
+  </div>`;
+  const cartoes = grupos.map(g=>`<div style="border:1.5px solid #d6ebe2;border-radius:12px;padding:12px 13px;margin-bottom:10px;background:white">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
+        <span style="font-size:16px;font-weight:800;color:#085041">${_qsEsc(g.titulo)}</span>
+        <span style="font-size:12.5px;font-weight:700;color:#085041;background:#e1f5ee;border-radius:12px;padding:2px 10px">${g.nomes.length} ministro(s)</span>
+      </div>
+      ${g.sub ? `<div style="font-size:12.5px;color:#666;margin-top:2px">${_qsEsc(g.sub)}</div>` : ''}
+      <div style="font-size:14px;margin:8px 0;padding:7px 10px;border-radius:9px;background:${g.resp?'#faeeda':'#f3f3f3'};color:${g.resp?'#5a3b00':'#777'}"><strong>★ Responsável:</strong> ${g.resp ? _qsEsc(g.resp) : 'não definido'}</div>
+      ${g.nomes.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 10px">${g.nomes.map(n=>`<div style="display:flex;align-items:center;gap:8px;font-size:15px;color:#222;padding:3px 0">${_sugFoto(n,30)}<span style="${n===g.resp?'font-weight:800':''}">${_qsEsc(n)}${n===g.resp?' ★':''}</span></div>`).join('')}</div>` : '<p style="font-size:13.5px;color:#888;margin:0">Ninguém foi escalado neste horário.</p>'}
+    </div>`).join('');
+  const vazio = !grupos.length ? `<p style="font-size:14px;color:#888;padding:14px 4px">Nenhuma escala salva para este mês e tipo.</p>` : '';
+  const html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <p style="font-size:18px;font-weight:800;color:#0f6e56;margin:0">📋 Consultar escalados</p>
+      <button onclick="sugFecharModal('modal-qs')" style="border:none;background:none;font-size:26px;cursor:pointer;color:#999;line-height:1">×</button>
+    </div>
+    <p style="font-size:12.5px;color:#555;margin:0 0 10px">Escolha o mês e a missa para ver quem foi escalado e quem era o responsável. A escala que você está montando não é alterada.</p>
+    ${filtros}
+    <div style="max-height:52vh;overflow-y:auto;padding-right:2px">${cartoes}${vazio}</div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button onclick="sugFecharModal('modal-qs')" style="flex:1;padding:13px;border:1.5px solid #ccc;border-radius:12px;background:white;font-size:14px;font-weight:700;color:#555;cursor:pointer">Fechar</button>
+      <button onclick="qsCopiar()" ${grupos.length?'':'disabled'} style="flex:2;padding:13px;border:none;border-radius:12px;background:${grupos.length?'#0f6e56':'#aaa'};color:white;font-size:15px;font-weight:800;cursor:pointer">📋 Copiar lista</button>
+    </div>`;
+  _sugModal('modal-qs', html);
+}
+window.qsCopiar = async function(){
+  const c = _qsCtx; if(!c || !c.grupos.length) return;
+  const mes = _ondeNomeMes(_qsMk(c.ord));
+  const txt = `*Escalados · ${mes}*\n\n` + c.grupos.map(g=>`*${g.titulo}*${g.sub?` (${g.sub})`:''}\nResponsável: ${g.resp||'não definido'}\n${g.nomes.map(n=>'- '+n).join('\n')}`).join('\n\n');
+  try{ await navigator.clipboard.writeText(txt); }
+  catch(e){ const t = document.createElement('textarea'); t.value = txt; document.body.appendChild(t); t.select(); try{ document.execCommand('copy'); }catch(_){} t.remove(); }
+  toast('✓ Lista copiada. É só colar no WhatsApp.');
+};
 
 // ----- 🔎 Onde está escalado? — busca um ministro e mostra tudo onde ele serve no mês atual e no seguinte -----
 function _ondeMesSeguinte(mk){
