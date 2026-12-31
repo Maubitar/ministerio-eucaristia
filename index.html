@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.65.0';
+const APP_VERSAO = '21.66.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -12243,6 +12243,8 @@ window.abrirNovaAusencia = function(){
       ministros.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))
         .map(m=>`<option value="${m.id}">${m.nome}</option>`).join('');
   }
+  const _ab = document.getElementById('aus-busca'); if(_ab) _ab.value = '';
+  const _al = document.getElementById('aus-lista'); if(_al) _al.style.display = 'none';
   const hoje = new Date().toISOString().slice(0,10);
   document.getElementById('aus-de').value = hoje;
   document.getElementById('aus-ate').value = hoje;
@@ -12252,6 +12254,26 @@ window.abrirNovaAusencia = function(){
   document.getElementById('modal-ausencia').style.display='flex';
 };
 
+// Busca do ministro na tela de ausência (v21.66.0): digite parte do nome, sem se preocupar com acentos
+window.ausBuscar = function(){
+  const inp = document.getElementById('aus-busca'), lista = document.getElementById('aus-lista'), sel = document.getElementById('aus-ministro');
+  if(!inp || !lista || !sel) return;
+  const atual = sel.value ? ministros.find(x=>x.id===sel.value) : null;
+  if(atual && atual.nome!==inp.value) sel.value = '';   // mexeu no texto: a escolha anterior deixa de valer
+  const palavras = _porSemAcento(inp.value).split(/\s+/).filter(Boolean);
+  if(!palavras.length){ lista.style.display = 'none'; return; }
+  const achados = ministros.filter(m=>{ const ns = _porSemAcento(m.nome).split(/\s+/); return palavras.every(w=>ns.some(x=>x.startsWith(w))); })
+    .sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).slice(0,8);
+  lista.style.display = 'block';
+  lista.innerHTML = achados.length ? achados.map(m=>`<div onclick="ausEscolher('${m.id}')" style="padding:12px 13px;font-size:16px;color:#222;border-bottom:1px solid #eee;cursor:pointer">${_porEsc(m.nome)}</div>`).join('')
+    : '<div style="padding:12px 13px;font-size:14px;color:#888">Nenhum ministro encontrado com esse nome.</div>';
+};
+window.ausEscolher = function(id){
+  const m = ministros.find(x=>x.id===id); if(!m) return;
+  document.getElementById('aus-ministro').value = id;
+  const inp = document.getElementById('aus-busca'); inp.value = m.nome;
+  document.getElementById('aus-lista').style.display = 'none';
+};
 window.ausMotivo = function(x){ const i = document.getElementById('aus-motivo'); if(i){ i.value = x; i.focus(); } };
 window.togAusUmDia = function(){
   const umDia = document.getElementById('aus-um-dia').checked;
@@ -22695,7 +22717,11 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
       <button onclick="fecharModal('modal-ausencia')" style="border:none;background:none;font-size:22px;cursor:pointer;color:#aaa">×</button>
     </div>
     <label style="font-size:11px;color:#888;font-weight:600;display:block;margin-bottom:3px">Ministro</label>
-    <select id="aus-ministro" style="width:100%;padding:11px;border:1.5px solid #e0e0e0;border-radius:9px;font-size:14px;margin-bottom:12px;box-sizing:border-box;background:white"></select>
+    <div style="margin-bottom:12px">
+      <input id="aus-busca" type="text" autocomplete="off" autocapitalize="words" placeholder="🔎 Digite o nome do ministro" oninput="ausBuscar()" style="width:100%;padding:12px;border:1.5px solid #e0e0e0;border-radius:9px;font-size:16px;box-sizing:border-box;background:white">
+      <div id="aus-lista" style="display:none;border:1.5px solid #cfe7dd;border-radius:9px;max-height:230px;overflow-y:auto;margin-top:4px;background:white"></div>
+      <select id="aus-ministro" style="display:none"></select>
+    </div>
 
     <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer">
       <input type="checkbox" id="aus-um-dia" onchange="togAusUmDia()" checked style="width:18px;height:18px">
