@@ -183,6 +183,7 @@ label.l{display:block;margin-top:12px;font-weight:700;font-size:15.5px;color:var
 .p-esc{background:#0a9a72}.p-ref{background:#e0b000}.p-ev{background:#2b6fd6}
 .leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;color:var(--mut);margin:10px 2px}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.leg.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 
 /* carteirinha */
 .cart{background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 8px 28px rgba(8,80,65,.22);border:1px solid #dfe8e4}
@@ -233,6 +234,15 @@ details.cat .it{padding:9px 14px 11px;border-top:1px solid #edf3f0}details.cat .
 .ctt{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .ctt a{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border-radius:19px;border:1.5px solid var(--v2);background:#fff;color:var(--v2);font-size:14.5px;font-weight:700;text-decoration:none}
 .ctt.cl a{background:transparent;border-color:rgba(255,255,255,.8);color:#fff}
+.alerta.cinza{background:#f1f3f2;border-color:#c9d2ce;color:#3d4a45}
+.cal .d.aus:not(.sel){background:#fdeaea}
+.cal .d .bell{position:absolute;top:2px;right:3px;font-size:10px;line-height:1}
+.leg i.p-aus{width:11px;height:11px;border-radius:3px;background:#fdeaea;border:1.5px solid #e59a9a;margin-right:6px}
+.resumo{margin:14px 0 4px;padding:12px 14px;border-radius:14px;background:#eef6f2;border:1.5px solid #b9dccd;color:#064b39;font-size:16.5px;line-height:1.35}
+.resumo.vz{background:#f4f6f5;border-color:#dfe6e3;color:var(--mut)}
+.resumo.er{background:#fdeaea;border-color:#e59a9a;color:#7a1f1f}
+.qk{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;margin:6px 8px 0 0;border-radius:20px;border:1.5px solid var(--v2);background:#fff;color:var(--v2);font-weight:700;font-size:15px}
+.ag-ok{margin-top:8px;font-weight:700;font-size:15px}
 .ani{padding:10px 0;border-bottom:1px solid #edf2ef}.ani:last-child{border-bottom:0}
 .litdia{border-left:8px solid #b9c4bf;background:#f6faf8;border-radius:12px;padding:9px 12px;margin:0 0 10px}.litdia.verde{border-left-color:#1f8a4c}.litdia.roxo{border-left-color:#6b3fa0}.litdia.vermelho{border-left-color:#b3261e}.litdia.rosa{border-left-color:#e58fb0}
 .litdia b{display:block;font-size:17px;margin-bottom:4px}.litdia small{color:var(--mut);font-size:14.5px;display:block;margin-top:3px}
@@ -353,7 +363,7 @@ async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`$
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.6.0';
+const VERSAO='1.7.0';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -636,7 +646,7 @@ function rInicio(){
       <div class="qd">${dsemN(prox.iso)}, ${brc(prox.iso)} · ${esc(c.hora)}</div>
       <p style="color:#d9efe7">${c.ref?esc(c.refLabel||'Reforço'):('Escala '+c.tipo)} · <b style="color:#f3dc8a">${contagem(prox.iso)}</b></p>
       ${c.resp?`<p style="color:#d9efe7">Responsável: <b>${esc(c.resp)}</b></p>${contatoResp(c.resp,c.hora,prox.iso,true)}`:''}
-      <div class="bts" style="margin-top:10px"><button class="bt2" onclick="lembrar(${P.indexOf(prox)})">🔔 Avisar no meu celular</button></div></div>`);
+      <div class="bts" style="margin-top:10px"><button class="bt2" onclick="lembrar(${P.indexOf(prox)})">${jaPedido(prox.iso,c.hora)?'✓ Enviado para a agenda do celular':'🔔 Avisar no meu celular'}</button></div></div>`);
     if(dias<=1) at.push(`<div class="alerta amarelo"><span class="ic">🔔</span><div><b>${dias===0?'Hoje você está escalado(a)!':'Amanhã você está escalado(a)!'}</b>${dsemN(prox.iso)}, ${brc(prox.iso)} às ${esc(c.hora)}${c.ref?' (reforço)':''}. Chegue com antecedência e bem identificado(a).</div></div>`);
   } else mn.push(`<div class="card"><h3>🕊️ Seus compromissos</h3><p class="mut">${S.comp.length?'Nenhum compromisso a partir de hoje na escala publicada.':'Ainda não há escala publicada em que você apareça. Quando a Coordenação publicar, ela aparece aqui.'}</p></div>`);
   faltasNovas().slice(0,3).forEach(f=>at.push(`<div class="alerta verm"><span class="ic">❗</span><div><b>Você levou falta</b>${f.tipo}${f.hora?' '+esc(f.hora):''} · ${br(f.iso)}.<div class="bts"><button class="bt1" onclick="justificar('${f.key}')">✍️ Enviar justificativa</button><button class="bt2" onclick="ciente('${f.key}')">Ciente</button></div></div></div>`));
@@ -663,7 +673,7 @@ function cartaoComp(c,idx){
     <div>${chips}</div>
     ${c.resp?`<p class="mut" style="margin-top:8px">Responsável: <b>${esc(c.resp)}</b></p>${contatoResp(c.resp,c.hora,null)}`:''}
     <details style="margin-top:8px"><summary style="font-weight:700;color:var(--v2)">Ver equipe (${c.equipe.length})</summary><p class="mut" style="margin-top:6px">${c.equipe.map(n=>n===S.m.nome?'<b>'+esc(n)+' (você)</b>':esc(n)).join(' · ')||'—'}</p></details>
-    ${fut.length?`<div class="bts" style="margin-top:10px"><button class="bt2" onclick="lembrarComp(${idx})">🔔 Avisar no meu celular</button></div>`:''}</div>`;
+    ${fut.length?`<div class="bts" style="margin-top:10px"><button class="bt2" onclick="lembrarComp(${idx})">${fut.every(d=>jaPedido(d,c.hora))?'✓ Enviado para a agenda do celular':'🔔 Avisar no meu celular'}</button></div>`:''}</div>`;
 }
 function rEscMinha(){
   const hoje=agora().iso;
@@ -723,15 +733,16 @@ function eventosDoDia(iso){ return S.eventos.filter(e=>e.data===iso); }
 function rAgenda(){
   const {a,m}=S.agMes, prim=new Date(a,m,1), n=new Date(a,m+1,0).getDate(), hoje=hojeISO();
   const marca={}; ocorrencias().forEach(o=>{(marca[o.iso]=marca[o.iso]||{})[o.c.ref?'ref':'esc']=1;}); S.eventos.forEach(e=>{(marca[e.data]=marca[e.data]||{}).ev=1;});
-  eventosAno(a).forEach(e=>{(marca[isoDN(e.dn)]=marca[isoDN(e.dn)]||{}).lit=1;}); lerNotas().forEach(n=>{(marca[n.data]=marca[n.data]||{}).nota=1;});
+  eventosAno(a).forEach(e=>{(marca[isoDN(e.dn)]=marca[isoDN(e.dn)]||{}).lit=1;}); S.aus.forEach(x=>{ for(let k=dnDe(x.de);k<=dnDe(x.ate);k++){ (marca[isoDN(k)]=marca[isoDN(k)]||{}).aus=1; } }); lerPed().forEach(k=>{ const i=k.split('|')[0]; (marca[i]=marca[i]||{}).bell=1; }); lerNotas().forEach(n=>{(marca[n.data]=marca[n.data]||{}).nota=1;});
   let cel=DIA3.map(d=>`<div class="dw">${d.slice(0,3)}</div>`).join(''); for(let i=0;i<prim.getDay();i++) cel+='<div class="d off"></div>';
-  for(let d=1;d<=n;d++){ const iso=`${a}-${pad(m+1)}-${pad(d)}`, mk=marca[iso]||{}; cel+=`<div class="d ${iso===hoje?'hoje':''} ${S.agSel===iso?'sel':''}" data-i="${iso}">${d}<div class="pts">${mk.esc?'<i class="p-esc"></i>':''}${mk.ref?'<i class="p-ref"></i>':''}${mk.ev?'<i class="p-ev"></i>':''}${mk.lit?'<i class="p-lit"></i>':''}${mk.nota?'<i class="p-nota"></i>':''}</div></div>`; }
+  for(let d=1;d<=n;d++){ const iso=`${a}-${pad(m+1)}-${pad(d)}`, mk=marca[iso]||{}; cel+=`<div class="d ${iso===hoje?'hoje':''} ${S.agSel===iso?'sel':''} ${mk.aus?'aus':''}" data-i="${iso}">${d}${mk.bell?'<span class="bell">🔔</span>':''}<div class="pts">${mk.esc?'<i class="p-esc"></i>':''}${mk.ref?'<i class="p-ref"></i>':''}${mk.ev?'<i class="p-ev"></i>':''}${mk.lit?'<i class="p-lit"></i>':''}${mk.nota?'<i class="p-nota"></i>':''}</div></div>`; }
   let det='';
-  if(S.agSel){ const iso=S.agSel, meus=ocorrencias().filter(o=>o.iso===iso), evs=eventosDoDia(iso), dw=dIso(iso).getDay();
+  if(S.agSel){ const iso=S.agSel, meus=ocorrencias().filter(o=>o.iso===iso), evs=eventosDoDia(iso), dw=dIso(iso).getDay(), au=S.aus.find(x=>x.de<=iso&&iso<=x.ate);
     const missas=dw===0?MISSAS_DOM:MISSAS_SEM;
     det=`<div class="card"><h3>${dsemN(iso)}, ${br(iso)}</h3>
-     ${(meus.length||evs.length)?'<div class="sec2" style="margin-top:8px">Meus compromissos</div>':''}
-     ${meus.length?meus.map(o=>`<div class="alerta ${o.c.ref?'amarelo':'verde'}" style="margin:0 0 8px"><span class="ic">${o.c.ref?'⭐':'✅'}</span><div><b>${o.c.ref?'Você está de reforço':'Você está escalado(a)'} · ${esc(o.c.hora)}</b>${o.c.ref?esc(o.c.refLabel||'Reforço'):'Escala '+o.c.tipo}${o.c.resp?`<div style="margin-top:6px">Responsável: <strong>${esc(o.c.resp)}</strong></div>${contatoResp(o.c.resp,o.c.hora,iso)}`:''}</div></div>`).join(''):(evs.length?'':'<p class="mut">Você não está escalado(a) neste dia.</p>')}
+     ${(meus.length||evs.length||au)?'<div class="sec2" style="margin-top:8px">Meus compromissos</div>':''}
+     ${meus.length?meus.map(o=>`<div class="alerta ${o.c.ref?'amarelo':'verde'}" style="margin:0 0 8px"><span class="ic">${o.c.ref?'⭐':'✅'}</span><div><b>${o.c.ref?'Você está de reforço':'Você está escalado(a)'} · ${esc(o.c.hora)}</b>${o.c.ref?esc(o.c.refLabel||'Reforço'):'Escala '+o.c.tipo}${o.c.resp?`<div style="margin-top:6px">Responsável: <strong>${esc(o.c.resp)}</strong></div>${contatoResp(o.c.resp,o.c.hora,iso)}`:''}${jaPedido(o.iso,o.c.hora)?'<div class="ag-ok">🔔 Enviado para a agenda do celular</div>':(o.iso>=hoje?`<div class="bts" style="margin-top:8px"><button class="bt2" onclick="agendaDia('${o.iso}')">🔔 Avisar no meu celular</button></div>`:'')}</div></div>`).join(''):(evs.length||au?'':'<p class="mut">Você não está escalado(a) neste dia.</p>')}
+     ${au?`<div class="alerta cinza" style="margin:0 0 8px"><span class="ic">🙏</span><div><b>Ausência avisada</b>${br(au.de)}${au.ate!==au.de?' a '+br(au.ate):''}${au.motivo?'<br>'+esc(au.motivo):''}</div></div>`:''}
      ${evs.map(e=>`<div class="alerta azul" style="margin:0 0 8px"><span class="ic">🎉</span><div><b>${esc(e.nome||'Evento')}${e.hora?' · '+esc(e.hora):''}</b>${esc(e.local||'')}${e.descricao?'<br>'+esc(e.descricao):''}${(e.escala||[]).includes(S.m.nome)?'<br><b>Você está escalado(a) neste evento.</b>':''}</div></div>`).join('')}
      <div class="sec2">Liturgia do dia</div>${litDiaBloco(iso)}${notasDiaBloco(iso)}
      <p class="mut"><b>Missas do dia:</b> ${missas.map(x=>x.replace('h','')).join(' · ')}</p></div>`; }
@@ -739,7 +750,7 @@ function rAgenda(){
   $('p-agenda').innerHTML=`<h2>📅 Programação</h2>
    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><button class="bt2" id="ag-ant">‹</button><b style="font-size:19px">${MES_NOME[m]} ${a}</b><button class="bt2" id="ag-prox">›</button></div>
    <div class="cal">${cel}</div>
-   <div class="leg"><span><i class="p-esc"></i>Minha escala</span><span><i class="p-ref"></i>Reforço</span><span><i class="p-ev"></i>Evento</span><span><i class="p-nota"></i>Meu lembrete</span><span><i class="p-lit"></i>Data litúrgica</span></div>
+   <div class="leg g2"><span><i class="p-esc"></i>Minha escala</span><span><i class="p-ref"></i>Reforço</span><span><i class="p-ev"></i>Evento</span><span><i class="p-nota"></i>Meu lembrete</span><span><i class="p-lit"></i>Data litúrgica</span><span>🔔 Aviso no celular</span><span><i class="p-aus"></i>Ausência avisada</span></div>
    <button class="bt2" style="margin-top:4px" onclick="abrirLit('cal')">⛪ Ver calendário litúrgico completo</button></div>
    ${det||'<p class="mut" style="text-align:center">Toque em um dia para ver os detalhes.</p>'}
    ${evMes.length?`<div class="card"><h3>🎉 Eventos de ${MES_NOME[m]}</h3>${evMes.map(e=>`<div class="lin"><span><b>${brc(e.data)}</b> · ${esc(e.nome||'Evento')}</span><span class="mut">${esc(e.hora||'')}</span></div>`).join('')}</div>`:''}${cardLembretes()}`;
@@ -803,15 +814,7 @@ window.abreNota=function(id,iso){
   }
 };
 window.marcaNota=function(id){ gravaNotas(lerNotas().map(x=>x.id===id?{...x,feito:true}:x)); toast('✓ Marcado como feito'); renderPag(S.pag||'inicio'); };
-function icsNota(n){
-  const z=d=>d.replace(/-/g,''), q=t=>String(t||'').replace(/\\/g,'\\\\').replace(/[;,]/g,m=>'\\'+m).replace(/\r?\n/g,'\\n');
-  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'; let dt,alarm;
-  if(/^\d{2}:\d{2}$/.test(n.hora||'')){ const [hh,mm]=n.hora.split(':').map(Number), f=Math.min(hh*60+mm+60,1439); dt=[`DTSTART:${z(n.data)}T${pad(hh)}${pad(mm)}00`,`DTEND:${z(n.data)}T${pad(Math.floor(f/60))}${pad(f%60)}00`]; alarm='-PT60M'; }
-  else { dt=[`DTSTART;VALUE=DATE:${z(n.data)}`,`DTEND;VALUE=DATE:${z(isoDN(dnDe(n.data)+1))}`]; alarm='PT9H'; }
-  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//EuMinistro//MESCE//PT','CALSCALE:GREGORIAN','BEGIN:VEVENT',`UID:eumin-nota-${n.id}@mesce`,`DTSTAMP:${stamp}`,...dt,`SUMMARY:${q(n.titulo)}`,`DESCRIPTION:${q(n.obs||'Lembrete do EuMinistro')}`,'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${q(n.titulo)}`,`TRIGGER:${alarm}`,'END:VALARM','END:VEVENT','END:VCALENDAR'];
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')],{type:'text/calendar'})); a.download='lembrete-mesce.ics'; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
-  toast('Abra o arquivo para colocar no calendário do celular',3600);
-}
+function icsNota(n){ agendaCel([evDeNota(n)]); }
 function alertasLembretes(){ // Início: lembretes dentro da janela de aviso (e os dos últimos 7 dias ainda não feitos)
   const hj=dnDe(hojeISO());
   return lerNotas().filter(n=>{ if(n.feito) return false; const d=dnDe(n.data); return (d>=hj&&d-hj<=(+n.aviso||0))||(d<hj&&hj-d<=7); }).sort((a,b)=>a.data.localeCompare(b.data)).map(n=>{
@@ -1315,28 +1318,58 @@ window.justificar=function(key){
 };
 
 /* ================= AVISAR AUSÊNCIA ================= */
+function auMesesOp(sel){ const h=new Date(); let o=''; for(let i=0;i<15;i++){ const d=new Date(h.getFullYear(),h.getMonth()+i,1), v=d.getFullYear()+'-'+pad(d.getMonth()+1); o+=`<option value="${v}" ${v===sel?'selected':''}>${MES_NOME[d.getMonth()]} de ${d.getFullYear()}</option>`; } return o; }
+function auSalva(){ const g=id=>{const e=$(id);return e?e.value:null;}; const a=S.au; ['de','ate','m1','m2','mot'].forEach(k=>{ const v=g('au-'+(k==='mot'?'mot':k)); if(v!==null) a[k]=v; }); }
+function auCalc(){ // lê o formulário e devolve {de,ate,n} ou {erro}
+  const t=S.au.tipo, hoje=agora().iso, g=id=>{const e=$(id);return e?e.value:'';}; let de,ate;
+  if(t==='dia'){ de=g('au-de'); ate=de; if(!de) return {vazio:'Escolha o dia acima.'}; }
+  else if(t==='per'){ de=g('au-de'); ate=g('au-ate'); if(!de||!ate) return {vazio:'Escolha o primeiro e o último dia.'}; }
+  else { const m1=g('au-m1'), m2=g('au-m2')||m1; if(m2<m1) return {erro:'O mês final não pode ser antes do inicial.'}; de=m1===hoje.slice(0,7)?hoje:m1+'-01'; const [y,m]=m2.split('-').map(Number); ate=m2+'-'+pad(new Date(y,m,0).getDate()); }
+  if(de<hoje) return {erro:'O primeiro dia não pode ser antes de hoje.'};
+  if(ate<de) return {erro:'O último dia não pode ser antes do primeiro.'};
+  return {de,ate,n:dnDe(ate)-dnDe(de)+1};
+}
+function auResumo(){
+  const r=auCalc(), el=$('au-res'); if(!el) return;
+  if(r.vazio){ el.className='resumo vz'; el.textContent=r.vazio; }
+  else if(r.erro){ el.className='resumo er'; el.textContent=r.erro; }
+  else { el.className='resumo'; el.innerHTML=(r.de===r.ate?`<b>Ausente em ${dsemN(r.de)}, ${br(r.de)}</b>`:`<b>Ausente de ${br(r.de)} a ${br(r.ate)}</b><br>${r.n} dias (${dsem(r.de)} a ${dsem(r.ate)})`); }
+}
 function rAus(){
-  const hoje=agora().iso, fut=S.aus.filter(a=>a.ate>=hoje).sort((a,b)=>a.de.localeCompare(b.de)), pas=S.aus.filter(a=>a.ate<hoje).sort((a,b)=>b.de.localeCompare(a.de)).slice(0,5);
-  const lin=a=>`<div class="lin" style="align-items:flex-start"><span><b>${br(a.de)}${a.ate!==a.de?' a '+br(a.ate):''}</b>${a.motivo?`<br><span class="mut">${esc(a.motivo)}</span>`:''}</span>${a.ate>=hoje?`<button class="bt2" style="padding:7px 10px;font-size:14px" onclick="cancelaAus('${a.id}')">Cancelar</button>`:''}</span></div>`;
+  const hoje=agora().iso;
+  if(!S.au) S.au={tipo:'dia',de:'',ate:'',m1:hoje.slice(0,7),m2:'',mot:''};
+  const A=S.au, T=A.tipo, fut=S.aus.filter(a=>a.ate>=hoje).sort((a,b)=>a.de.localeCompare(b.de)), pas=S.aus.filter(a=>a.ate<hoje).sort((a,b)=>b.de.localeCompare(a.de)).slice(0,5);
+  const nd=a=>dnDe(a.ate)-dnDe(a.de)+1;
+  const lin=a=>`<div class="lin" style="align-items:flex-start"><span><b>${br(a.de)}${a.ate!==a.de?' a '+br(a.ate):''}</b>${a.ate!==a.de?` <span class="mut">· ${nd(a)} dias</span>`:''}${a.motivo?`<br><span class="mut">${esc(a.motivo)}</span>`:''}</span>${a.ate>=hoje?`<button class="bt2" style="padding:7px 10px;font-size:14px" onclick="cancelaAus('${a.id}')">Cancelar</button>`:''}</div>`;
+  const atalhos=[[7,'1 semana'],[15,'15 dias'],[30,'30 dias'],[45,'45 dias'],[60,'60 dias'],[90,'90 dias']];
+  const campos=T==='dia'?`<label class="l">Dia em que você não poderá servir</label><input class="f" type="date" id="au-de" min="${hoje}" value="${esc(A.de)}">`
+   :T==='per'?`<label class="l">Primeiro dia</label><input class="f" type="date" id="au-de" min="${hoje}" value="${esc(A.de)}">
+     <label class="l">Último dia</label><input class="f" type="date" id="au-ate" min="${hoje}" value="${esc(A.ate)}">
+     <div style="margin-top:6px"><span class="mut">Atalho, a partir do primeiro dia:</span><div>${atalhos.map(([n,t])=>`<button type="button" class="qk" data-n="${n}">${t}</button>`).join('')}</div></div>`
+   :`<label class="l">Do mês</label><select class="f" id="au-m1">${auMesesOp(A.m1)}</select>
+     <label class="l">Até o mês <span class="mut">(se forem vários meses)</span></label><select class="f" id="au-m2"><option value="">Somente este mês</option>${auMesesOp(A.m2)}</select>`;
   $('p-aus').innerHTML=`<h2>🙏 Avisar ausência</h2>
-   <div class="card"><p class="mut">Vai precisar faltar? Avise a Coordenação aqui. Quem faz a escala será informado.</p>
-   <label class="l">Dia da ausência</label><input class="f" type="date" id="au-de" min="${hoje}">
-   <label class="l" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="au-um" checked style="width:22px;height:22px"> Só neste dia</label>
-   <div id="au-ate-w" class="oculto"><label class="l">Até o dia</label><input class="f" type="date" id="au-ate" min="${hoje}"></div>
-   <label class="l">Motivo / justificativa</label><textarea class="f" id="au-mot" rows="3" placeholder="Ex.: viagem, saúde, trabalho…"></textarea>
+   <div class="card"><p class="mut" style="margin:0">Não vai poder servir? Avise aqui. Na hora de montar a escala, o S.O.G.I. mostra à Coordenação que você está ausente nesse período.</p>
+   <div class="sec2" style="margin-top:14px">Por quanto tempo?</div>
+   <div class="sel" style="margin-bottom:4px"><button data-t="dia" class="${T==='dia'?'on':''}">Um dia</button><button data-t="per" class="${T==='per'?'on':''}">Período</button><button data-t="mes" class="${T==='mes'?'on':''}">Mês inteiro</button></div>
+   ${campos}
+   <div id="au-res" class="resumo vz"></div>
+   <label class="l">Motivo <span class="mut">(opcional)</span></label><textarea class="f" id="au-mot" rows="3" placeholder="Ex.: viagem, saúde, trabalho…">${esc(A.mot)}</textarea>
    <button class="bt1 g" style="margin-top:14px" id="au-ok">Enviar aviso</button></div>
    ${fut.length?`<div class="card"><h3>Ausências avisadas</h3>${fut.map(lin).join('')}</div>`:''}
    ${pas.length?`<div class="card"><h3>Anteriores</h3>${pas.map(lin).join('')}</div>`:''}`;
-  $('au-um').onchange=()=>$('au-ate-w').classList.toggle('oculto',$('au-um').checked);
-  $('au-ok').onclick=enviaAus;
+  document.querySelectorAll('#p-aus .sel button').forEach(b=>b.onclick=()=>{ auSalva(); S.au.tipo=b.dataset.t; rAus(); });
+  document.querySelectorAll('#p-aus input,#p-aus select').forEach(e=>e.addEventListener('input',auResumo)); document.querySelectorAll('#p-aus select').forEach(e=>e.addEventListener('change',auResumo));
+  document.querySelectorAll('#p-aus .qk').forEach(b=>b.onclick=()=>{ if(!$('au-de').value) $('au-de').value=hoje; $('au-ate').value=isoDN(dnDe($('au-de').value)+(+b.dataset.n)-1); auResumo(); });
+  $('au-ok').onclick=enviaAus; auResumo();
 }
 async function enviaAus(){
-  const de=$('au-de').value, um=$('au-um').checked; const ate=um?de:$('au-ate').value, mot=$('au-mot').value.trim();
-  if(!de){toast('Escolha o dia.');return;} if(!ate||ate<de){toast('A data final não pode ser antes da inicial.');return;}
+  auSalva(); const r=auCalc(); if(r.vazio||r.erro){ toast(r.vazio||r.erro); return; }
+  const {de,ate}=r, mot=(S.au.mot||'').trim();
   const cai=ocorrencias().filter(o=>o.iso>=de&&o.iso<=ate);
-  const txt=cai.length?`<div class="alerta amarelo" style="margin:10px 0"><span class="ic">⚠️</span><div><b>Você está escalado(a) nesse período</b>${[...new Set(cai.map(o=>dsem(o.iso)+' '+brc(o.iso)+' às '+o.c.hora))].slice(0,6).join('<br>')}<br>A Coordenação vai providenciar a substituição.</div></div>`:'';
-  abreModal(`<h3>Confirmar aviso</h3><p><b>${br(de)}${ate!==de?' a '+br(ate):''}</b></p>${mot?`<p class="mut">${esc(mot)}</p>`:''}${txt}<button class="bt1 g" id="au-conf">Confirmar e enviar</button><button class="bt2 g" style="margin-top:8px" onclick="fechaModal()">Voltar</button>`);
-  $('au-conf').onclick=async()=>{ try{ const ref=await addDoc(collection(db,'ausencias'),{ministroId:S.m.id,nome:S.m.nome,de,ate,motivo:mot,via:'EuMinistro',criadoEm:serverTimestamp()}); S.aus.push({id:ref.id,ministroId:S.m.id,de,ate,motivo:mot}); fechaModal(); toast('✓ Aviso enviado à Coordenação'); rAus(); }catch(e){ toast('Não consegui enviar. Verifique a internet.'); } };
+  const txt=cai.length?`<div class="alerta amarelo" style="margin:10px 0"><span class="ic">⚠️</span><div><b>Você está escalado(a) nesse período</b>${[...new Set(cai.map(o=>dsem(o.iso)+' '+brc(o.iso)+' às '+o.c.hora))].slice(0,6).join('<br>')}${cai.length>6?'<br>e outras datas':''}<br>A Coordenação vai providenciar a substituição.</div></div>`:'';
+  abreModal(`<h3>Confirmar aviso</h3><p><b>${br(de)}${ate!==de?' a '+br(ate):''}</b>${ate!==de?` <span class="mut">· ${r.n} dias</span>`:''}</p>${mot?`<p class="mut">${esc(mot)}</p>`:''}${txt}<button class="bt1 g" id="au-conf">Confirmar e enviar</button><button class="bt2 g" style="margin-top:8px" onclick="fechaModal()">Voltar</button>`);
+  $('au-conf').onclick=async()=>{ try{ const ref=await addDoc(collection(db,'ausencias'),{ministroId:S.m.id,nome:S.m.nome,de,ate,motivo:mot,via:'EuMinistro',criadoEm:serverTimestamp()}); S.aus.push({id:ref.id,ministroId:S.m.id,de,ate,motivo:mot}); S.au=null; fechaModal(); toast('✓ Aviso enviado à Coordenação'); rAus(); }catch(e){ toast('Não consegui enviar. Verifique a internet.'); } };
 }
 window.cancelaAus=async function(id){ if(!confirm('Cancelar este aviso de ausência?'))return; try{ await deleteDoc(doc(db,'ausencias',id)); S.aus=S.aus.filter(a=>a.id!==id); toast('Aviso cancelado'); rAus(); }catch(e){ toast('Não consegui cancelar.'); } };
 
@@ -1347,17 +1380,52 @@ function rMissas(){
    <p class="mut" style="text-align:center">Horários habituais. Mudanças (feriados, solenidades) aparecem nos Avisos.</p>`;
 }
 
-/* ================= LEMBRETE NO CELULAR (.ics) ================= */
-function ics(ocs,nome){
-  const z=d=>d.replace(/[-:]/g,'')+'00';
-  const ev=ocs.map((o,i)=>{ const [hh,mm]=(String(o.c.hora).match(/(\d{1,2})\s*[:hH]\s*(\d{2})?/)||[0,'8','0']).slice(1); const ini=`${o.iso.replace(/-/g,'')}T${pad(+hh)}${pad(+(mm||0))}00`; const fimMin=(+hh)*60+(+(mm||0))+60; const fim=`${o.iso.replace(/-/g,'')}T${pad(Math.floor(fimMin/60)%24)}${pad(fimMin%60)}00`;
-    return ['BEGIN:VEVENT',`UID:eumin-${S.m.id}-${o.iso}-${String(o.c.hora).replace(/\W/g,'')}-${i}@mesce`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,`DTSTART:${ini}`,`DTEND:${fim}`,`SUMMARY:${o.c.ref?'Reforço — ':''}Missa ${o.c.hora} — MESCE`,`LOCATION:Basílica Santuário de Nazaré`,`DESCRIPTION:Você está escalado(a) como Ministro da Sagrada Comunhão.${o.c.resp?' Responsável: '+o.c.resp+'.':''}`,'BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:Amanhã você está escalado(a) — MESCE','END:VALARM','BEGIN:VALARM','TRIGGER:-PT2H','ACTION:DISPLAY','DESCRIPTION:Hoje você serve na missa — MESCE','END:VALARM','END:VEVENT'].join('\r\n'); }).join('\r\n');
-  const txt=`BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//EuMinistro//MESCE//PT\r\nCALSCALE:GREGORIAN\r\n${ev}\r\nEND:VCALENDAR`;
-  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar'})); a.download=nome||'escala-mesce.ics'; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
-  toast('Abra o arquivo para colocar no calendário do celular',3600);
+/* ================= LEMBRETE NO CELULAR (agenda do aparelho) ================= */
+/* Android: abre a agenda do celular já com o compromisso preenchido (é só tocar em Salvar).
+   Outros aparelhos: entrega um arquivo .ics. Guarda no aparelho o que já foi enviado, e a Agenda mostra um sino nesses dias. */
+const pedK=()=>'eumin_agenda_'+(S.m?S.m.id:'');
+function lerPed(){ try{ return JSON.parse(ls.g(pedK())||'[]'); }catch(e){ return []; } }
+const kPed=(iso,hora,u)=>iso+'|'+(hora||'')+'|'+(u||'m');
+const jaPedido=(iso,hora,u)=>lerPed().includes(kPed(iso,hora,u));
+function marcaPed(evs){ const L=new Set(lerPed()); evs.forEach(e=>L.add(kPed(e.iso,e.hora,e.uid))); ls.s(pedK(),JSON.stringify([...L].slice(-400))); }
+const ehAndroid=/Android/i.test(navigator.userAgent);
+const navega=u=>{ (window.__navHook||(x=>{location.href=x;}))(u); };
+function horaHM(h){ const m=String(h||'').match(/(\d{1,2})\s*[:hH]\s*(\d{2})?/); return m?[+m[1],+(m[2]||0)]:null; }
+function evDeOc(iso,c){ return {iso,hora:c.hora,uid:'m',titulo:`${c.ref?'Reforço — ':''}Missa ${c.hora} — MESCE`,local:'Basílica Santuário de Nazaré',desc:`Você está escalado(a) como Ministro da Sagrada Comunhão.${c.resp?' Responsável: '+c.resp+'.':''}`,alarmes:['-P1D','-PT2H']}; }
+function evDeNota(n){ return {iso:n.data,hora:n.hora||'',uid:'n'+n.id,titulo:n.titulo,local:'',desc:n.obs||'Lembrete do EuMinistro',alarmes:n.hora?['-PT60M']:['PT9H']}; }
+function intentAgenda(e){
+  const [y,m,d]=e.iso.split('-').map(Number), t=horaHM(e.hora); let ini,fim;
+  if(t){ ini=new Date(y,m-1,d,t[0],t[1]).getTime(); fim=ini+3600000; } else { ini=Date.UTC(y,m-1,d); fim=ini+86400000; }
+  const q=x=>encodeURIComponent(x||'');
+  return `intent:#Intent;action=android.intent.action.INSERT;type=vnd.android.cursor.item/event;S.title=${q(e.titulo)};S.eventLocation=${q(e.local)};S.description=${q(e.desc)};l.beginTime=${ini};l.endTime=${fim};${t?'':'B.allDay=true;'}end`;
 }
-window.lembrar=function(i){ const P=proximas(); const o=P[i]; if(o) ics([o],'compromisso-mesce.ics'); };
-window.lembrarComp=function(idx){ const c=S.comp[idx]; if(!c)return; const h=agora().iso; ics(c.datas.filter(d=>d>=h).map(d=>({iso:d,c})),'escala-mesce.ics'); };
+function textoIcs(evs){
+  const q=t=>String(t||'').replace(/\\/g,'\\\\').replace(/[;,]/g,m=>'\\'+m).replace(/\r?\n/g,'\\n'), z=d=>d.replace(/-/g,'');
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
+  const ev=evs.map(e=>{ const t=horaHM(e.hora); let dt,al;
+    if(t){ const f=Math.min(t[0]*60+t[1]+60,1439); dt=[`DTSTART:${z(e.iso)}T${pad(t[0])}${pad(t[1])}00`,`DTEND:${z(e.iso)}T${pad(Math.floor(f/60))}${pad(f%60)}00`]; al=e.alarmes||['-PT60M']; }
+    else { dt=[`DTSTART;VALUE=DATE:${z(e.iso)}`,`DTEND;VALUE=DATE:${z(isoDN(dnDe(e.iso)+1))}`]; al=e.alarmes||['PT9H']; }
+    return ['BEGIN:VEVENT',`UID:eumin-${S.m.id}-${z(e.iso)}-${String(e.hora||'').replace(/\W/g,'')}-${e.uid||'m'}@mesce`,`DTSTAMP:${stamp}`,...dt,`SUMMARY:${q(e.titulo)}`,...(e.local?[`LOCATION:${q(e.local)}`]:[]),`DESCRIPTION:${q(e.desc)}`,...al.flatMap(a=>['BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${q(e.titulo)}`,`TRIGGER:${a}`,'END:VALARM']),'END:VEVENT'].join('\r\n'); }).join('\r\n');
+  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//EuMinistro//MESCE//PT\r\nCALSCALE:GREGORIAN\r\n${ev}\r\nEND:VCALENDAR`;
+}
+async function entregaIcs(txt,nome){
+  const f=new File([txt],nome,{type:'text/calendar'});
+  try{ if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:'Agenda MESCE'}); return; } }catch(e){ if(e&&e.name==='AbortError') return; }
+  const url=URL.createObjectURL(f), a=document.createElement('a'); a.href=url; a.download=nome; document.body.appendChild(a); a.click(); setTimeout(()=>{a.remove();URL.revokeObjectURL(url);},60000);
+  toast('Arquivo baixado. Toque nele para abrir na agenda.',4500);
+}
+window.agendaCel=function(evs){
+  S._evs=evs;
+  const L=evs.map((e,i)=>{ const ok=jaPedido(e.iso,e.hora,e.uid); return `<div class="lin" style="align-items:center"><span><b>${dsem(e.iso)} ${brc(e.iso)}${e.hora?' · '+esc(e.hora):''}</b><br><span class="mut">${esc(e.titulo)}</span></span><button class="${ok?'bt2':'bt1'}" style="padding:10px 14px;flex:0 0 auto" onclick="agendaUm(${i})">${ok?'✓ Enviado':'Adicionar'}</button></div>`; }).join('');
+  abreModal(`<h3>📅 Agenda do celular</h3><p class="mut" style="margin:0 0 6px">Toque em <b>Adicionar</b>. A agenda do seu celular abre com tudo preenchido; confirme em <b>Salvar</b>.</p>${L}
+   ${evs.length>1?'<button class="bt2 g" style="margin-top:12px" onclick="agendaArq()">📥 Baixar todas em arquivo (.ics)</button>':'<button class="bt2 g" style="margin-top:12px" onclick="agendaArq()">📥 Baixar em arquivo (.ics)</button>'}
+   <button class="bt2 g" style="margin-top:8px" onclick="fechaModal()">Fechar</button>`);
+};
+window.agendaUm=function(i){ const e=(S._evs||[])[i]; if(!e) return; marcaPed([e]); if(ehAndroid) navega(intentAgenda(e)); else entregaIcs(textoIcs([e]),'mesce.ics'); setTimeout(()=>{ if($('modal').innerHTML) agendaCel(S._evs); renderPag(S.pag||'inicio'); },400); };
+window.agendaArq=function(){ const v=S._evs||[]; if(!v.length) return; marcaPed(v); entregaIcs(textoIcs(v),'agenda-mesce.ics'); setTimeout(()=>{ renderPag(S.pag||'inicio'); if($('modal').innerHTML) agendaCel(v); },400); };
+window.agendaDia=function(iso){ const v=ocorrencias().filter(o=>o.iso===iso).map(o=>evDeOc(o.iso,o.c)); if(v.length) agendaCel(v); };
+window.lembrar=function(i){ const o=proximas()[i]; if(o) agendaCel([evDeOc(o.iso,o.c)]); };
+window.lembrarComp=function(idx){ const c=S.comp[idx]; if(!c) return; const h=agora().iso; agendaCel(c.datas.filter(d=>d>=h).map(d=>evDeOc(d,c))); };
 
 /* ================= MODAL ================= */
 function abreModal(html){ $('modal').innerHTML=`<div class="mod" onclick="if(event.target===this)fechaModal()"><div class="cx">${html}</div></div>`; }
