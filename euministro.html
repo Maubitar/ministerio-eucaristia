@@ -176,6 +176,7 @@ label.l{display:block;margin-top:12px;font-weight:700;font-size:15.5px;color:var
 .cal .dw{text-align:center;font-size:12.5px;font-weight:800;color:var(--mut);padding:4px 0}
 .cal .d{min-width:0;aspect-ratio:1/1.05;background:#fff;border:1px solid #e1ebe7;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:5px;font-weight:700;font-size:16px;position:relative}
 .cal .d.off{background:transparent;border-color:transparent}
+@supports not (aspect-ratio:1/1){.cal .d{min-height:50px}}
 .cal .d.hoje{border:2px solid var(--ouro)}
 .cal .d.sel{background:var(--v2);color:#fff;border-color:var(--v2)}
 .cal .pts{display:flex;gap:3px;margin-top:3px}
@@ -363,7 +364,7 @@ async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`$
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.7.0';
+const VERSAO='1.7.1';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -409,7 +410,7 @@ async function instalar(){
   if(promptInstalar){promptInstalar.prompt();try{await promptInstalar.userChoice;}catch(e){} promptInstalar=null;return;}
   const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
   abreModal(`<h3>📲 Instalar o EuMinistro</h3>${ios
-    ?`<p>No iPhone:</p><p><b>1.</b> Toque no botão <b>Compartilhar</b> (o quadrado com a seta para cima, na barra do Safari).</p><p><b>2.</b> Escolha <b>“Adicionar à Tela de Início”</b>.</p><p><b>3.</b> Toque em <b>Adicionar</b>.</p>`
+    ?`<p>No iPhone:</p><p><b>1.</b> Toque no botão <b>Compartilhar</b> (o quadrado com a seta para cima, na barra do Safari; abra este link no Safari).</p><p><b>2.</b> Escolha <b>“Adicionar à Tela de Início”</b>.</p><p><b>3.</b> Toque em <b>Adicionar</b>.</p>`
     :`<p>No Android (Chrome):</p><p><b>1.</b> Toque nos <b>três pontinhos</b> no canto de cima.</p><p><b>2.</b> Escolha <b>“Instalar aplicativo”</b> ou <b>“Adicionar à tela inicial”</b>.</p><p><b>3.</b> Confirme.</p>`}
    <button class="bt1 g" onclick="fechaModal()">Entendi</button>`);
 }
@@ -784,7 +785,7 @@ function cardLembretes(){
   const L=lerNotas(), hj=hojeISO(), ord=(a,b)=>a.data.localeCompare(b.data)||(a.hora||'').localeCompare(b.hora||'');
   const prox=L.filter(n=>!n.feito&&n.data>=hj).sort(ord).slice(0,6), atras=L.filter(n=>!n.feito&&n.data<hj).sort(ord).slice(-3);
   return `<div class="card"><h3>🗒️ Meus lembretes</h3>${atras.length?`<p class="mut" style="margin:0 0 6px"><b>Ainda não marcados como feitos:</b></p>${atras.map(cardNota).join('')}`:''}${prox.map(cardNota).join('')||(atras.length?'':'<p class="mut">Nenhum lembrete. Anote aqui visitas a enfermos, reuniões e o que não pode esquecer.</p>')}
-   <button class="bt1" onclick="abreNota('')">➕ Novo lembrete</button><p class="mut" style="margin:10px 0 0">Ficam salvos neste aparelho e aparecem na tela Início perto da data.</p></div>`;
+   <button class="bt1" onclick="abreNota('')">➕ Novo lembrete</button><p class="mut" style="margin:10px 0 0">Ficam salvos neste aparelho e aparecem na tela Início perto da data.${ehIOS&&!standalone()?' <b>No iPhone, instale o app na Tela de Início</b> (botão “Instalar no meu celular”, em Mais) para os lembretes não se perderem.':''}</p></div>`;
 }
 window.abreNota=function(id,iso){
   const L=lerNotas(), n=id?L.find(x=>x.id===id):null; if(id&&!n) return;
@@ -1389,6 +1390,7 @@ const kPed=(iso,hora,u)=>iso+'|'+(hora||'')+'|'+(u||'m');
 const jaPedido=(iso,hora,u)=>lerPed().includes(kPed(iso,hora,u));
 function marcaPed(evs){ const L=new Set(lerPed()); evs.forEach(e=>L.add(kPed(e.iso,e.hora,e.uid))); ls.s(pedK(),JSON.stringify([...L].slice(-400))); }
 const ehAndroid=/Android/i.test(navigator.userAgent);
+const ehIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const navega=u=>{ (window.__navHook||(x=>{location.href=x;}))(u); };
 function horaHM(h){ const m=String(h||'').match(/(\d{1,2})\s*[:hH]\s*(\d{2})?/); return m?[+m[1],+(m[2]||0)]:null; }
 function evDeOc(iso,c){ return {iso,hora:c.hora,uid:'m',titulo:`${c.ref?'Reforço — ':''}Missa ${c.hora} — MESCE`,local:'Basílica Santuário de Nazaré',desc:`Você está escalado(a) como Ministro da Sagrada Comunhão.${c.resp?' Responsável: '+c.resp+'.':''}`,alarmes:['-P1D','-PT2H']}; }
@@ -1417,7 +1419,7 @@ async function entregaIcs(txt,nome){
 window.agendaCel=function(evs){
   S._evs=evs;
   const L=evs.map((e,i)=>{ const ok=jaPedido(e.iso,e.hora,e.uid); return `<div class="lin" style="align-items:center"><span><b>${dsem(e.iso)} ${brc(e.iso)}${e.hora?' · '+esc(e.hora):''}</b><br><span class="mut">${esc(e.titulo)}</span></span><button class="${ok?'bt2':'bt1'}" style="padding:10px 14px;flex:0 0 auto" onclick="agendaUm(${i})">${ok?'✓ Enviado':'Adicionar'}</button></div>`; }).join('');
-  abreModal(`<h3>📅 Agenda do celular</h3><p class="mut" style="margin:0 0 6px">Toque em <b>Adicionar</b>. A agenda do seu celular abre com tudo preenchido; confirme em <b>Salvar</b>.</p>${L}
+  abreModal(`<h3>📅 Agenda do celular</h3><p class="mut" style="margin:0 0 6px">${ehAndroid?'Toque em <b>Adicionar</b>. A agenda do seu celular abre com tudo preenchido; confirme em <b>Salvar</b>.':ehIOS?'Toque em <b>Adicionar</b>. Na tela que abrir, escolha <b>Calendário</b> (ou <b>Agenda</b>) e toque em <b>Adicionar</b>.':'Toque em <b>Adicionar</b> para baixar o compromisso e abra o arquivo para colocá-lo na agenda.'}</p>${L}
    ${evs.length>1?'<button class="bt2 g" style="margin-top:12px" onclick="agendaArq()">📥 Baixar todas em arquivo (.ics)</button>':'<button class="bt2 g" style="margin-top:12px" onclick="agendaArq()">📥 Baixar em arquivo (.ics)</button>'}
    <button class="bt2 g" style="margin-top:8px" onclick="fechaModal()">Fechar</button>`);
 };
