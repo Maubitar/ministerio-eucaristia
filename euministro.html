@@ -385,7 +385,7 @@ async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`$
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.8.0';
+const VERSAO='1.8.1';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -558,8 +558,8 @@ async function carregaTudo(){
 /* ================= PRESENÇA (mesma regra do S.O.G.I.) =================
    Missa: vale o que o responsável/quiosque registrou (P presente, F falta, J justificada, S substituição).
    Reunião e Adoração: presente = leitura da carteirinha (ou marcação manual); quem não tem presença registrada
-   depois que o dia do evento terminou conta como falta. Nada antes do início do controle digital entra na conta. */
-const CORTE_MISSA_DOM='2026-09-06', CORTE_MISSA_SEM='2026-09-07', CORTE_REUN_ADOR='2026-09-02';
+   depois que o dia do evento terminou conta como falta. Nada antes de 1º de janeiro de 2027 entra na conta. */
+const CORTE_PRES='2027-01-01';   // a contagem do EuMinistro começa em 1º de janeiro de 2027 — nada anterior entra
 function interpretaPres(reg,missa){
   if(reg&&typeof reg==='string') reg={status:reg};
   if(!reg||typeof reg!=='object') return 'nenhum';
@@ -578,14 +578,14 @@ async function carregaPres(){
   try{
     const [ms,re,ad]=await Promise.all([
       consulta('presencas',[{f:'registros.'+id+'.status',op:'in',v:['P','F','J','S']}],campos),
-      consulta('reunioes',[{f:'data',op:'>=',v:CORTE_REUN_ADOR},{f:'data',op:'<=',v:hoje}],campos),
-      consulta('adoracoes',[{f:'data',op:'>=',v:CORTE_REUN_ADOR},{f:'data',op:'<=',v:hoje}],campos)]);
+      consulta('reunioes',[{f:'data',op:'>=',v:CORTE_PRES},{f:'data',op:'<=',v:hoje}],campos),
+      consulta('adoracoes',[{f:'data',op:'>=',v:CORTE_PRES},{f:'data',op:'<=',v:hoje}],campos)]);
     const out=[];
     ms.forEach(d=>{ const iso=d.data||String(d.id).slice(0,10); if(!ehIso(iso)||iso>hoje) return;
-      if(iso<(dIso(iso).getDay()===0?CORTE_MISSA_DOM:CORTE_MISSA_SEM)) return;
+      if(iso<CORTE_PRES) return;
       const reg=(d.registros||{})[id], st=interpretaPres(reg,true); if(st==='nenhum') return;
       out.push({key:'presencas/'+d.id,tipo:'Missa',iso,hora:d.horario||'',st,just:(reg&&reg.justificativa)||''}); });
-    [[re,'reunioes','Reunião'],[ad,'adoracoes','Adoração']].forEach(([L,col,tp])=>L.forEach(d=>{ const iso=d.data; if(!ehIso(iso)||iso<CORTE_REUN_ADOR||iso>hoje) return;
+    [[re,'reunioes','Reunião'],[ad,'adoracoes','Adoração']].forEach(([L,col,tp])=>L.forEach(d=>{ const iso=d.data; if(!ehIso(iso)||iso<CORTE_PRES||iso>hoje) return;
       const reg=(d.registros||{})[id]; let st=interpretaPres(reg,false), auto=false;
       if(iso===hoje&&st!=='P'&&st!=='J') return;                 // hoje ainda não terminou: só entra quem já está presente
       if(st==='nenhum'){ st='F'; auto=true; }                     // dia já passou sem presença registrada
@@ -1374,14 +1374,14 @@ function rPres(){
   const meses=[...new Set(vis.map(x=>x.iso.slice(0,7)))];
   const lista=meses.map(m=>`<div class="sec2">${MES_NOME[+m.slice(5)-1]} de ${m.slice(0,4)}</div><div class="card" style="padding-top:4px;padding-bottom:4px">${vis.filter(x=>x.iso.startsWith(m)).map(linha).join('')}</div>`).join('');
   $('p-faltas').innerHTML=`<h2>✅ Minha presença</h2>
-   <div class="card">${pct===null?`<p class="mut" style="margin:0">Ainda não há presenças registradas para você. Quando você apresentar a carteirinha (QR Code) na reunião ou na adoração, ou o responsável marcar você na missa, aparece aqui.</p>`
+   <div class="card">${pct===null?`<p class="mut" style="margin:0">A contagem começa em 1º de janeiro de 2027 e ainda não há registros para você. Quando você apresentar a carteirinha (QR Code) na reunião ou na adoração, ou o responsável marcar você na missa, aparece aqui.</p>`
     :`<div class="pres-top"><div class="pct">${pct}%</div><div class="tx"><b>Sua frequência</b><br>${P} presença${P!==1?'s':''} · ${F} falta${F!==1?'s':''}${J?` · ${J} justificada${J!==1?'s':''}`:''}</div></div><div class="bar"><i style="width:${pct}%"></i></div>`}
     <div class="tiles">${T.map(tp=>`<div class="tile"><span class="e">${ICO[tp]}</span>${PL[tp]}<b>${n(tp,'P')} presença${n(tp,'P')!==1?'s':''}</b><span style="color:${n(tp,'F')?'#a32d2d':'inherit'}">${n(tp,'F')} falta${n(tp,'F')!==1?'s':''}</span></div>`).join('')}</div></div>
    ${amar?'<div class="alerta amarelo"><span class="ic">🟡</span><div><b>Atenção</b>Você chegou a 3 faltas. Converse com a Coordenação.</div></div>':''}
    <div class="sel"><button data-f="todas" class="${fl==='todas'?'on':''}">Tudo</button><button data-f="pres" class="${fl==='pres'?'on':''}">Presenças</button><button data-f="falt" class="${fl==='falt'?'on':''}">Faltas</button></div>
    ${lista||`<div class="card"><p class="mut" style="margin:0">${L.length?'Nada para mostrar neste filtro.':'Nenhum registro ainda.'}</p></div>`}
    <button class="bt2 g" style="margin-top:4px" onclick="atualizaPres()">🔄 Atualizar agora</button>
-   <p class="mut" style="text-align:center;margin-top:12px">Desde o início do controle digital (setembro de 2026). Reunião e adoração: quem não tem presença registrada depois do dia do evento aparece com falta. Esteve presente e não aparece? Fale com a Coordenação.</p>`;
+   <p class="mut" style="text-align:center;margin-top:12px">Contagem a partir de 1º de janeiro de 2027. Reunião e adoração: quem não tem presença registrada depois do dia do evento aparece com falta. Esteve presente e não aparece? Fale com a Coordenação.</p>`;
   document.querySelectorAll('#p-faltas .sel button').forEach(b=>b.onclick=()=>{S.presF=b.dataset.f;rPres();});
   ls.s('eumin_faltas_vistas',JSON.stringify([...new Set([...vistas,...(S.faltas||[]).map(f=>f.key)])])); atualizaSelos();
 }
@@ -1514,7 +1514,7 @@ window.fechaModal=()=>{$('modal').innerHTML='';};
 if(ID0){
   const d0=lerDir(); if(d0) S.dir=d0.l;
   const c=lerCache(ID0);
-  if(c){ Object.assign(S,{m:c.m,comp:c.comp||[],fin:c.fin||[],eventos:c.eventos||[],avisos:c.avisos||[],caix:c.caix,faltas:c.faltas||[],pres:c.pres||[],aus:c.aus||[],pronto:true,agMes:{a:new Date().getFullYear(),m:new Date().getMonth()}}); abreApp(); renderTudo(); }
+  if(c){ Object.assign(S,{m:c.m,comp:c.comp||[],fin:c.fin||[],eventos:c.eventos||[],avisos:c.avisos||[],caix:c.caix,faltas:(c.faltas||[]).filter(x=>x.iso>=CORTE_PRES),pres:(c.pres||[]).filter(x=>x.iso>=CORTE_PRES),aus:c.aus||[],pronto:true,agMes:{a:new Date().getFullYear(),m:new Date().getMonth()}}); abreApp(); renderTudo(); }
   bootOk=entraPorId(ID0);   // já começa a buscar durante a animação de abertura
 }
 
