@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.70.0';
+const APP_VERSAO = '21.71.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -7682,6 +7682,53 @@ function _sugModal(id, html){
 }
 window.sugFecharModal = function(id){ const el = document.getElementById(id); if(el) el.style.display='none'; };
 
+
+// ----- 📲 EuMinistro (v21.71.0): link para os ministros + avisos que aparecem no app deles -----
+const _EUMIN_URL = () => `${APP_URL}/euministro.html`;
+window.euminCopiarLink = async function(){
+  try{ await navigator.clipboard.writeText(_EUMIN_URL()); toast('✓ Link do EuMinistro copiado','ok'); }
+  catch(e){ window.prompt('Copie o link do EuMinistro:', _EUMIN_URL()); }
+};
+window.euminEnviarLink = function(){
+  const txt = `🙏 Paz e bem, ministro(a)!\n\nAgora temos o *EuMinistro*, o aplicativo do Ministro da Sagrada Comunhão. Nele você vê:\n\n• suas escalas e reforços\n• a programação do mês\n• sua carteirinha digital\n• avisos da coordenação\n• sua caixinha e suas faltas\n• e pode avisar quando não puder servir\n\nPara instalar: abra o link abaixo no celular, toque em *Entrar*, digite seu WhatsApp e depois em *Instalar no meu celular*.\n\n${_EUMIN_URL()}\n\n_Coordenação MESCE_`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, 'sogi_zap_eumin');
+};
+async function _avEuLer(){
+  try{ const d = await getDoc(doc(db,'config','avisos')); return d.exists() ? (d.data().lista||[]) : []; }catch(e){ return []; }
+}
+async function _avEuGravar(lista){
+  await setDoc(doc(db,'config','avisos'), { lista, atualizadoEm: Date.now() });
+}
+async function _avEuTela(){
+  const lista = (await _avEuLer()).sort((a,b)=>(b.fixado?1:0)-(a.fixado?1:0)||String(b.data||'').localeCompare(String(a.data||'')));
+  const e = x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  _sugModal('modal-avisos-eumin', `
+    <h3 style="margin:0 0 4px;color:#085041">📣 Avisos para os ministros</h3>
+    <p style="font-size:12px;color:#777;margin:0 0 12px">Aparecem no app EuMinistro, com um alerta para quem ainda não leu.</p>
+    <input id="avu-tit" placeholder="Título (ex.: Reunião geral)" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;margin-bottom:8px;box-sizing:border-box">
+    <textarea id="avu-txt" rows="4" placeholder="Escreva o aviso" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;box-sizing:border-box;font-family:inherit"></textarea>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 12px"><input type="checkbox" id="avu-fix" style="width:18px;height:18px"> 📌 Fixar no topo</label>
+    <button onclick="avEuPublicar()" style="width:100%;padding:13px;border:none;border-radius:10px;background:#085041;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Publicar aviso</button>
+    <div style="margin-top:16px;max-height:34vh;overflow:auto">${lista.length?lista.map(a=>`<div style="border-top:1px solid #eee;padding:10px 0"><p style="margin:0;font-weight:700;font-size:14px">${a.fixado?'📌 ':''}${e(a.titulo||'Aviso')}</p><p style="margin:2px 0 6px;font-size:12px;color:#777">${a.data?String(a.data).slice(0,10).split('-').reverse().join('/'):''}</p><p style="margin:0 0 8px;font-size:13px;white-space:pre-wrap">${e(a.texto||'')}</p><button onclick="avEuFixar('${a.id}')" style="border:1px solid #c9a227;background:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;color:#7a5d00;cursor:pointer">${a.fixado?'Desafixar':'📌 Fixar'}</button> <button onclick="avEuApagar('${a.id}')" style="border:none;background:#fbeaea;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700;color:#A32D2D;cursor:pointer">Apagar</button></div>`).join(''):'<p style="font-size:13px;color:#999;text-align:center">Nenhum aviso publicado.</p>'}</div>
+    <button onclick="sugFecharModal('modal-avisos-eumin')" style="width:100%;margin-top:12px;padding:11px;border:1.5px solid #ddd;border-radius:10px;background:#fff;font-size:14px;font-weight:700;cursor:pointer">Fechar</button>`);
+}
+window.abrirAvisosEuMin = function(){ _avEuTela(); };
+window.avEuPublicar = async function(){
+  const tit = document.getElementById('avu-tit').value.trim(), txt = document.getElementById('avu-txt').value.trim();
+  if(!tit || !txt){ toast('Escreva o título e o aviso.','warn'); return; }
+  try{
+    const lista = await _avEuLer();
+    lista.push({ id:'av'+Date.now().toString(36), titulo:tit, texto:txt, data:new Date().toISOString().slice(0,10), fixado:document.getElementById('avu-fix').checked });
+    await _avEuGravar(lista); toast('✓ Aviso publicado no EuMinistro','ok'); _avEuTela();
+  }catch(e){ toast('Não consegui publicar: '+(e.message||e),'err'); }
+};
+window.avEuFixar = async function(id){
+  try{ const l = await _avEuLer(); const a = l.find(x=>x.id===id); if(a) a.fixado = !a.fixado; await _avEuGravar(l); _avEuTela(); }catch(e){ toast('Erro ao fixar.','err'); }
+};
+window.avEuApagar = async function(id){
+  if(!confirm('Apagar este aviso?')) return;
+  try{ const l = (await _avEuLer()).filter(x=>x.id!==id); await _avEuGravar(l); _avEuTela(); }catch(e){ toast('Erro ao apagar.','err'); }
+};
 
 // ----- 📋 Consultar escalados (v21.64.0) — "quem serviu na missa X do mês Y", com responsável, dentro da tela de escala -----
 const _qsEsc = x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -22249,6 +22296,13 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
     <p class="ct" style="color:#0A6E58">📲 Envio em Lote de Carteirinhas</p>
     <p style="font-size:12px;color:#666;line-height:1.6;margin:0 0 12px">Envie a carteirinha digital pra todos os ministros de uma vez, em fila — sem precisar procurar cada um na lista.</p>
     <button onclick="nav('envio-cart')" style="width:100%;padding:12px;border:none;border-radius:9px;background:#0A6E58;color:white;font-size:14px;font-weight:700;cursor:pointer">🚀 Abrir envio em lote</button>
+  </div>
+  <div class="card" style="border:1.5px solid #c9a227;background:#fffdf3">
+    <p class="ct" style="color:#7a5d00">📲 EuMinistro — o app dos ministros</p>
+    <p style="font-size:12px;color:#666;line-height:1.6;margin:0 0 12px">Cada ministro instala no celular e vê sua escala, agenda, carteirinha, caixinha e faltas, e avisa ausência. Mande o link uma vez para todos.</p>
+    <button onclick="euminEnviarLink()" style="width:100%;padding:12px;border:none;border-radius:9px;background:#25D366;color:white;font-size:14px;font-weight:700;cursor:pointer">📤 Enviar o link do EuMinistro (WhatsApp)</button>
+    <button onclick="euminCopiarLink()" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #c9a227;border-radius:9px;background:white;color:#7a5d00;font-size:13.5px;font-weight:700;cursor:pointer">🔗 Copiar o link</button>
+    <button onclick="abrirAvisosEuMin()" style="width:100%;margin-top:8px;padding:12px;border:none;border-radius:9px;background:#085041;color:white;font-size:14px;font-weight:700;cursor:pointer">📣 Avisos para os ministros</button>
   </div>
   <div class="card" id="card-acessos" style="border:1.5px solid #e1f5ee">
     <p class="ct">👥 Acessos e Perfis</p>
