@@ -215,7 +215,7 @@ import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultiple
 
 const FB={apiKey:"AIzaSyDXJFcZyjRWQ2iTT8D9-23PRrrU-r0CQOs",authDomain:"ministerio-eucaristia-nazare.firebaseapp.com",projectId:"ministerio-eucaristia-nazare",storageBucket:"ministerio-eucaristia-nazare.firebasestorage.app",messagingSenderId:"477582083075",appId:"1:477582083075:web:6ff409b36ca96569107a36"};
 const APP_URL='https://maubitar.github.io/ministerio-eucaristia';
-const VERSAO='1.0.0';
+const VERSAO='1.0.1';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -288,17 +288,28 @@ async function entraPorId(id){
     ls.s('eumin_id',id); S.m=m; abreApp(); return true;
   }catch(e){ if(ls.g('eumin_id')===id){ $('login').classList.remove('oculto'); $('lg-erro').textContent='Sem conexão. Conecte-se à internet e tente de novo.'; return true; } return false; }
 }
+// Busca LEVE: traz só nome, telefone e situação (sem as fotos), direto pela API do Firestore
+async function listaLeve(){
+  const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),12000);
+  try{
+    const r=await fetch(`https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents:runQuery?key=${FB.apiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
+      body:JSON.stringify({structuredQuery:{from:[{collectionId:'ministros'}],select:{fields:[{fieldPath:'nome'},{fieldPath:'tel'},{fieldPath:'ativo'}]}}})});
+    if(!r.ok) throw new Error('http '+r.status);
+    const j=await r.json(); const v=f=>f?(f.stringValue!==undefined?f.stringValue:(f.integerValue!==undefined?String(f.integerValue):(f.booleanValue!==undefined?f.booleanValue:''))):'';
+    return j.filter(x=>x.document).map(x=>{const f=x.document.fields||{}; return {id:x.document.name.split('/').pop(),nome:v(f.nome),tel:v(f.tel),ativo:f.ativo?f.ativo.booleanValue!==false:true};});
+  } finally { clearTimeout(tm); }
+}
 $('lg-ok').onclick=async()=>{
   const t=normTel($('lg-tel').value); const er=$('lg-erro'); er.textContent=''; $('lg-esc').innerHTML='';
   if(t.length<10){ er.textContent='Digite o número completo, com o DDD.'; return; }
   $('lg-ok').disabled=true; $('lg-ok').textContent='Procurando…';
   try{
-    const sn=await getDocs(collection(db,'ministros'));
-    const ach=sn.docs.map(d=>({id:d.id,...d.data()})).filter(m=>m.ativo!==false && m.tel && normTel(m.tel).slice(-9)===t.slice(-9));
+    let lista; try{ lista=await listaLeve(); }catch(e){ const sn=await getDocs(collection(db,'ministros')); lista=sn.docs.map(d=>{const x=d.data();return {id:d.id,nome:x.nome,tel:x.tel,ativo:x.ativo!==false};}); }
+    const ach=lista.filter(m=>m.ativo!==false && m.tel && normTel(m.tel).slice(-9)===t.slice(-9));
     if(!ach.length){ er.textContent='Não achei esse número. Confira o número ou fale com a Coordenação.'; }
-    else if(ach.length===1){ await entraPorId(ach[0].id); }
+    else if(ach.length===1){ $('lg-ok').textContent='Entrando…'; const ok=await entraPorId(ach[0].id); if(!ok) er.textContent='Não consegui abrir seu cadastro. Tente de novo.'; }
     else { er.textContent='Esse número está em mais de um cadastro. Quem é você?'; $('lg-esc').innerHTML=ach.map(m=>`<button data-id="${m.id}">${esc(m.nome)}</button>`).join(''); $('lg-esc').querySelectorAll('button').forEach(b=>b.onclick=()=>entraPorId(b.dataset.id)); }
-  }catch(e){ er.textContent='Não consegui conectar. Verifique a internet.'; }
+  }catch(e){ er.textContent='Não consegui conectar. Verifique a internet e tente de novo.'; }
   $('lg-ok').disabled=false; $('lg-ok').textContent='Entrar';
 };
 $('lg-tel').addEventListener('keydown',e=>{if(e.key==='Enter')$('lg-ok').click();});
