@@ -30,7 +30,7 @@ button{font-family:inherit;font-size:inherit;cursor:pointer}
 #splash .raios{position:absolute;left:50%;top:38%;width:170vmax;height:170vmax;margin:-85vmax 0 0 -85vmax;background:repeating-conic-gradient(from 0deg,rgba(243,220,138,.20) 0deg 4deg,rgba(243,220,138,0) 4deg 15deg);-webkit-mask-image:radial-gradient(circle,#000 0%,transparent 46%);mask-image:radial-gradient(circle,#000 0%,transparent 46%);animation:gira 70s linear infinite}
 #splash .halo{position:absolute;left:50%;top:38%;width:340px;height:340px;margin:-170px 0 0 -170px;border-radius:50%;background:radial-gradient(circle,rgba(243,220,138,.55) 0%,rgba(243,220,138,.0) 68%);animation:pulsa 3.6s ease-in-out infinite}
 #splash .palco{position:relative;width:300px;height:300px;margin-top:-4vh;display:flex;align-items:center;justify-content:center;animation:entra 1.1s cubic-bezier(.2,.8,.2,1) both}
-#splash .centro{width:132px;height:132px;border-radius:50%;box-shadow:0 0 0 4px rgba(243,220,138,.55),0 0 42px 10px rgba(243,220,138,.55);animation:pulsa2 3.6s ease-in-out infinite}
+#splash .centro{width:132px;height:132px;border-radius:26%;box-shadow:0 0 0 4px rgba(243,220,138,.55),0 0 42px 10px rgba(243,220,138,.55);animation:pulsa2 3.6s ease-in-out infinite}
 #splash .orbita{position:absolute;inset:0;animation:gira 26s linear infinite}
 #splash .orbita .lg{position:absolute;width:86px;height:86px;border-radius:50%;background:#fff;padding:5px;object-fit:contain;box-shadow:0 6px 22px rgba(0,0,0,.45),0 0 0 3px rgba(243,220,138,.85);animation:contra 26s linear infinite}
 #splash .orbita .lg.a{left:107px;top:-6px}
@@ -57,7 +57,7 @@ button{font-family:inherit;font-size:inherit;cursor:pointer}
 
 /* ===== ENTRAR ===== */
 #login{position:fixed;inset:0;z-index:40;background:linear-gradient(180deg,#085041,#063b30);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:26px;color:#fff;text-align:center;overflow:auto}
-#login img.ic{width:96px;height:96px;border-radius:24px;box-shadow:0 8px 28px rgba(0,0,0,.4)}
+#login img.ic{width:96px;height:96px;border-radius:26%;box-shadow:0 8px 28px rgba(0,0,0,.4)}
 #login h2{margin:16px 0 4px;font-size:28px}
 #login p{margin:0 0 18px;color:#cfe8df;font-size:16px}
 #login input{width:100%;max-width:340px;padding:16px;border-radius:14px;border:none;font-size:20px;text-align:center;letter-spacing:.5px}
@@ -210,12 +210,47 @@ label.l{display:block;margin-top:12px;font-weight:700;font-size:15.5px;color:var
 <div id="modal"></div>
 
 <script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import {initializeFirestore,getFirestore,persistentLocalCache,persistentMultipleTabManager,doc,getDoc,getDocs,collection,query,where,addDoc,deleteDoc,updateDoc,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 const FB={apiKey:"AIzaSyDXJFcZyjRWQ2iTT8D9-23PRrrU-r0CQOs",authDomain:"ministerio-eucaristia-nazare.firebaseapp.com",projectId:"ministerio-eucaristia-nazare",storageBucket:"ministerio-eucaristia-nazare.firebasestorage.app",messagingSenderId:"477582083075",appId:"1:477582083075:web:6ff409b36ca96569107a36"};
 const APP_URL='https://maubitar.github.io/ministerio-eucaristia';
-const VERSAO='1.0.1';
+
+/* ================= ACESSO A DADOS (leve e rápido) =================
+   Fala direto com a API REST do Firestore: não baixa a biblioteca pesada do Firebase (que demora no celular),
+   pede só o que precisa, em paralelo, com limite de tempo. Se a rede bloquear esse caminho, cai sozinho
+   para a biblioteca oficial (com conexão alternativa). */
+const BASE=`https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents`;
+const db=null;
+const doc=(_d,col,id)=>({col,id}), collection=(_d,col)=>({col}), where=(f,op,v)=>({f,op,v}), query=(c,...w)=>({col:c.col,w}), serverTimestamp=()=>({__ts:1});
+function toFs(v){ if(v===null||v===undefined) return {nullValue:null}; if(v&&v.__ts) return {timestampValue:new Date().toISOString()}; if(typeof v==='string') return {stringValue:v}; if(typeof v==='boolean') return {booleanValue:v}; if(typeof v==='number') return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v}; if(Array.isArray(v)) return {arrayValue:{values:v.map(toFs)}}; return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,toFs(x)]))}}; }
+function fromFs(f){ if(!f) return null; if('stringValue' in f) return f.stringValue; if('integerValue' in f) return Number(f.integerValue); if('doubleValue' in f) return f.doubleValue; if('booleanValue' in f) return f.booleanValue; if('timestampValue' in f) return f.timestampValue; if('nullValue' in f) return null; if('arrayValue' in f) return (f.arrayValue.values||[]).map(fromFs); if('mapValue' in f) return fromFlds(f.mapValue.fields||{}); return null; }
+const fromFlds=o=>Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k,fromFs(v)]));
+const fp=id=>/^[A-Za-z_][A-Za-z0-9_]*$/.test(id)?id:'`'+id+'`';
+async function fetchT(url,opts={},ms=10000){ const c=new AbortController(); const t=setTimeout(()=>c.abort(),ms); try{ return await fetch(url,{...opts,signal:c.signal}); }catch(e){ e.rede=true; throw e; } finally{ clearTimeout(t); } }
+const K='key='+FB.apiKey;
+let modoSdk=false,_sdk=null;
+async function sdk(){ if(!_sdk){ const A=await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js'); const F=await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js'); _sdk={F,db:F.initializeFirestore(A.initializeApp(FB),{experimentalAutoDetectLongPolling:true})}; } return _sdk; }
+async function viaRest(f,g){ if(!modoSdk){ try{ return await f(); }catch(e){ if(!e.rede) throw e; modoSdk=true; console.warn('[EuMinistro] REST indisponível, usando biblioteca oficial'); } } return await g(await sdk()); }
+const tsSdk=(F,o)=>JSON.parse(JSON.stringify(o,(k,v)=>v&&v.__ts?'__TS__':v),(k,v)=>v==='__TS__'?F.serverTimestamp():v);
+const docUrl=r=>`${BASE}/${r.col}/${encodeURIComponent(r.id)}`;
+const snapDoc=(id,fields)=>({id,exists:()=>!!fields,data:()=>fromFlds(fields)});
+async function getDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`${docUrl(ref)}?${K}`); if(r.status===404) return snapDoc(ref.id,null); if(!r.ok) throw new Error('http '+r.status); const j=await r.json(); return snapDoc(ref.id,j.fields||{}); },
+  async({F,db})=>{ const d=await F.getDoc(F.doc(db,ref.col,ref.id)); return {id:d.id,exists:()=>d.exists(),data:()=>d.data()}; }); }
+async function getDocs(ref){ return viaRest(async()=>{
+    let docs=[];
+    if(ref.w){ const flt=ref.w.map(w=>({fieldFilter:{field:{fieldPath:w.f.split('.').map(fp).join('.')},op:w.op==='in'?'IN':'EQUAL',value:w.op==='in'?{arrayValue:{values:w.v.map(toFs)}}:toFs(w.v)}}));
+      const sq={from:[{collectionId:ref.col}]}; if(flt.length) sq.where=flt.length>1?{compositeFilter:{op:'AND',filters:flt}}:flt[0];
+      const r=await fetchT(`${BASE}:runQuery?${K}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:sq})},12000); if(!r.ok) throw new Error('http '+r.status);
+      docs=(await r.json()).filter(x=>x.document).map(x=>snapDoc(x.document.name.split('/').pop(),x.document.fields||{}));
+    } else { let tk=''; do{ const r=await fetchT(`${BASE}/${ref.col}?pageSize=300${tk?'&pageToken='+encodeURIComponent(tk):''}&${K}`,{},12000); if(!r.ok) throw new Error('http '+r.status); const j=await r.json(); (j.documents||[]).forEach(d=>docs.push(snapDoc(d.name.split('/').pop(),d.fields||{}))); tk=j.nextPageToken||''; }while(tk); }
+    return {docs,size:docs.length,empty:!docs.length}; },
+  async({F,db})=>{ const c=F.collection(db,ref.col); const q=ref.w?F.query(c,...ref.w.map(w=>F.where(w.f,w.op,w.v))):c; const sn=await F.getDocs(q); return {docs:sn.docs.map(d=>({id:d.id,exists:()=>true,data:()=>d.data()})),size:sn.size,empty:sn.empty}; }); }
+async function addDoc(col,data){ return viaRest(async()=>{ const r=await fetchT(`${BASE}/${col.col}?${K}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); const j=await r.json(); return {id:j.name.split('/').pop()}; },
+  async({F,db})=>{ const d=await F.addDoc(F.collection(db,col.col),tsSdk(F,data)); return {id:d.id}; }); }
+async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`${docUrl(ref)}?${K}`,{method:'DELETE'}); if(!r.ok&&r.status!==404) throw new Error('http '+r.status); },
+  async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
+async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
+  async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
+const VERSAO='1.1.0';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -223,7 +258,6 @@ const DIA_NOME=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'
 const MISSAS_DOM=['06:00h','08:00h','10:00h','12:00h','16:00h','18:00h','20:00h'];
 const MISSAS_SEM=['07:00h','09:00h','12:00h','18:00h'];
 
-let db; try{ db=initializeFirestore(initializeApp(FB),{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})}); }catch(e){ try{ db=getFirestore(initializeApp(FB,'b')); }catch(e2){ db=getFirestore(); } }
 
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
@@ -266,38 +300,38 @@ async function instalar(){
 $('bt-instalar-splash').onclick=instalar; mostraInstalar();
 if(!standalone()){ /* mostra o botão de instalar mesmo sem o aviso automático do navegador */ $('bt-instalar-splash').classList.remove('oculto'); }
 
-let splashFeito=false;
-function passaSplash(){ if(splashFeito)return; splashFeito=true; const sp=$('splash'); sp.style.transition='opacity .5s'; sp.style.opacity='0'; setTimeout(()=>sp.classList.add('oculto'),520); iniciaSessao(); }
+const ID_LINK=new URLSearchParams(location.search).get('m'), ID0=ID_LINK||ls.g('eumin_id');
+/* Guarda o último resultado no aparelho: o app abre NA HORA com ele e atualiza por trás */
+function lerCache(id){ try{ const c=JSON.parse(ls.g('eumin_cache_'+id)||'null'); if(c&&c.m){ c.m.foto=ls.g('eumin_foto_'+id)||null; } return c; }catch(e){ return null; } }
+function salvaCache(){ try{ const {m,comp,eventos,avisos,caix,faltas,aus}=S; const mm={...m}; const foto=mm.foto; delete mm.foto; ls.s('eumin_cache_'+m.id,JSON.stringify({m:mm,comp,eventos,avisos,caix,faltas,aus,t:Date.now()})); if(foto) ls.s('eumin_foto_'+m.id,foto); }catch(e){} }
+const mostraLogin=(msg)=>{ $('login').classList.remove('oculto'); if(msg) $('lg-erro').textContent=msg; };
+
+let splashFeito=false, bootOk=null;
+async function passaSplash(){
+  if(splashFeito)return; splashFeito=true;
+  if(bootOk && !S.m){ $('bt-entrar').textContent='Abrindo…'; await Promise.race([bootOk,new Promise(r=>setTimeout(r,9000))]); }
+  const sp=$('splash'); sp.style.transition='opacity .5s'; sp.style.opacity='0'; setTimeout(()=>sp.classList.add('oculto'),520);
+  if(!S.m) mostraLogin(bootOk?'Não consegui abrir agora. Confira a internet e entre com seu WhatsApp.':'');
+}
 $('bt-entrar').onclick=passaSplash;
-setTimeout(()=>{ if(ls.g('eumin_id')) passaSplash(); },3400);   // quem já entrou antes segue sozinho
+setTimeout(()=>{ if(ID0) passaSplash(); },2300);   // quem já tem acesso segue sozinho
 
 /* ================= ENTRAR ================= */
 const normTel=t=>{let d=String(t||'').replace(/\D/g,''); if(d.startsWith('55')&&d.length>11)d=d.slice(2); return d;};
-async function iniciaSessao(){
-  const pid=new URLSearchParams(location.search).get('m');
-  const id=pid||ls.g('eumin_id');
-  if(id){ const ok=await entraPorId(id); if(ok) return; if(pid){ ls.d('eumin_id'); } }
-  $('login').classList.remove('oculto');
-}
 async function entraPorId(id){
   try{
     const d=await getDoc(doc(db,'ministros',id));
-    if(!d.exists()) return false;
+    if(!d.exists()){ if(ls.g('eumin_id')===id) ls.d('eumin_id'); return false; }
     const m={id:d.id,...d.data()};
-    if(m.ativo===false){ $('login').classList.remove('oculto'); $('lg-erro').textContent='Seu cadastro está inativo. Fale com a Coordenação.'; return true; }
-    ls.s('eumin_id',id); S.m=m; abreApp(); return true;
-  }catch(e){ if(ls.g('eumin_id')===id){ $('login').classList.remove('oculto'); $('lg-erro').textContent='Sem conexão. Conecte-se à internet e tente de novo.'; return true; } return false; }
+    if(m.ativo===false){ mostraLogin('Seu cadastro está inativo. Fale com a Coordenação.'); return true; }
+    ls.s('eumin_id',id); S.m=m; abreApp(); carregaTudo(); return true;
+  }catch(e){ console.warn('[EuMinistro] entrada',e); return !!S.m; }   // sem rede: segue com o que está guardado no aparelho
 }
-// Busca LEVE: traz só nome, telefone e situação (sem as fotos), direto pela API do Firestore
+// Busca LEVE: só nome, telefone e situação (sem as fotos)
 async function listaLeve(){
-  const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),12000);
-  try{
-    const r=await fetch(`https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents:runQuery?key=${FB.apiKey}`,{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
-      body:JSON.stringify({structuredQuery:{from:[{collectionId:'ministros'}],select:{fields:[{fieldPath:'nome'},{fieldPath:'tel'},{fieldPath:'ativo'}]}}})});
-    if(!r.ok) throw new Error('http '+r.status);
-    const j=await r.json(); const v=f=>f?(f.stringValue!==undefined?f.stringValue:(f.integerValue!==undefined?String(f.integerValue):(f.booleanValue!==undefined?f.booleanValue:''))):'';
-    return j.filter(x=>x.document).map(x=>{const f=x.document.fields||{}; return {id:x.document.name.split('/').pop(),nome:v(f.nome),tel:v(f.tel),ativo:f.ativo?f.ativo.booleanValue!==false:true};});
-  } finally { clearTimeout(tm); }
+  const r=await fetchT(`${BASE}:runQuery?${K}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'ministros'}],select:{fields:[{fieldPath:'nome'},{fieldPath:'tel'},{fieldPath:'ativo'}]}}})},12000);
+  if(!r.ok) throw new Error('http '+r.status);
+  return (await r.json()).filter(x=>x.document).map(x=>{const f=fromFlds(x.document.fields); return {id:x.document.name.split('/').pop(),nome:f.nome||'',tel:f.tel==null?'':String(f.tel),ativo:f.ativo!==false};});
 }
 $('lg-ok').onclick=async()=>{
   const t=normTel($('lg-tel').value); const er=$('lg-erro'); er.textContent=''; $('lg-esc').innerHTML='';
@@ -316,13 +350,13 @@ $('lg-tel').addEventListener('keydown',e=>{if(e.key==='Enter')$('lg-ok').click()
 
 /* ================= CARREGAR DADOS ================= */
 function abreApp(){
-  $('login').classList.add('oculto'); $('splash').classList.add('oculto'); $('app').classList.remove('oculto');
+  $('login').classList.add('oculto'); $('app').classList.remove('oculto');
   const m=S.m, h=new Date().getHours();
   $('tp-sau').textContent=h<12?'Bom dia,':h<18?'Boa tarde,':'Boa noite,';
   $('tp-nome').textContent=(m.nome||'').split(' ').slice(0,2).join(' ');
   $('tp-av').innerHTML=m.foto?`<img src="${esc(m.foto)}" alt="">`:esc(ini(m.nome));
-  irPara('inicio'); $('p-inicio').innerHTML='<div class="carreg">⏳ Carregando…</div>';
-  carregaTudo();
+  if(!S.pronto){ $('p-inicio').innerHTML='<div class="carreg">⏳ Carregando…</div>'; }
+  if(!S.pag) irPara('inicio'); else if(S.pronto) renderTudo();
 }
 async function tenta(f,pad_){try{return await f();}catch(e){console.warn('[EuMinistro]',e);return pad_;}}
 function anoVizinho(mesDia0,mesDoc0,anoDoc){ if(mesDia0-mesDoc0>6)return anoDoc-1; if(mesDoc0-mesDia0>6)return anoDoc+1; return anoDoc; }
@@ -367,13 +401,11 @@ async function carregaTudo(){
     const sn=await getDocs(query(collection(db,col),where('registros.'+id+'.status','in',['F','J'])));
     sn.docs.forEach(d=>{const x=d.data(); const r=(x.registros||{})[id]; if(r&&(r.status==='F'||r.status==='J')) fl.push({key:col+'/'+d.id,tipo:tp,iso:x.data||d.id.slice(0,10),hora:x.horario||'',status:r.status,just:r.justificativa||''});});
   })));
-  // dados atualizados do próprio ministro (contadores de falta)
-  P.push(tenta(async()=>{const d=await getDoc(doc(db,'ministros',id)); if(d.exists()) S.m={id,...d.data()};}));
   await Promise.all(P);
   S.comp=[]; fin.forEach(f=>extrai(f.d,f.t).forEach(c=>S.comp.push({...c,tipo:f.t==='dom'?'Dominical':'Semanal'})));
   S.faltas=fl.filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.iso)).sort((a,b)=>b.iso.localeCompare(a.iso));
-  S.pronto=true; S.agMes=S.agMes||{a:hoje.getFullYear(),m:hoje.getMonth()};
-  renderTudo();
+  S.pronto=true; S.agMes=S.agMes||{a:hoje.getFullYear(),m:hoje.getMonth()}; salvaCache();
+  if(!(S.pag==='aus'||$('modal').innerHTML)) renderTudo();
 }
 
 /* ================= NAVEGAÇÃO ================= */
@@ -607,6 +639,13 @@ window.lembrarComp=function(idx){ const c=S.comp[idx]; if(!c)return; const h=ago
 /* ================= MODAL ================= */
 function abreModal(html){ $('modal').innerHTML=`<div class="mod" onclick="if(event.target===this)fechaModal()"><div class="cx">${html}</div></div>`; }
 window.fechaModal=()=>{$('modal').innerHTML='';};
+
+/* ================= ARRANQUE ================= */
+if(ID0){
+  const c=lerCache(ID0);
+  if(c){ Object.assign(S,{m:c.m,comp:c.comp||[],eventos:c.eventos||[],avisos:c.avisos||[],caix:c.caix,faltas:c.faltas||[],aus:c.aus||[],pronto:true,agMes:{a:new Date().getFullYear(),m:new Date().getMonth()}}); abreApp(); renderTudo(); }
+  bootOk=entraPorId(ID0);   // já começa a buscar durante a animação de abertura
+}
 
 /* ================= SERVICE WORKER (somente arquivos do EuMinistro) ================= */
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){ navigator.serviceWorker.register('euministro-sw.js',{scope:'./'}).catch(()=>{}); }

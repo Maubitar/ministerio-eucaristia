@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.71.0';
+const APP_VERSAO = '21.72.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -7685,6 +7685,40 @@ window.sugFecharModal = function(id){ const el = document.getElementById(id); if
 
 // ----- 📲 EuMinistro (v21.71.0): link para os ministros + avisos que aparecem no app deles -----
 const _EUMIN_URL = () => `${APP_URL}/euministro.html`;
+// Link PESSOAL: já entra direto, sem digitar nada. Fila de envio com controle de quem já recebeu.
+window.abrirEnvioEuMin = function(){ _envEuTela(); };
+function _envEuTela(){
+  const ativos = ministros.filter(m=>m.ativo!==false).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  const enviados = ativos.filter(m=>m.euministroEnviadoEm).length;
+  const busca = normalizarBusca(document.getElementById('enveu-busca')?.value||'');
+  const lista = busca ? ativos.filter(m=>normalizarBusca(m.nome).includes(busca)) : ativos.filter(m=>!m.euministroEnviadoEm).concat(ativos.filter(m=>m.euministroEnviadoEm));
+  const e = x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  _sugModal('modal-envio-eumin', `
+    <h3 style="margin:0 0 4px;color:#085041">📲 Link pessoal do EuMinistro</h3>
+    <p style="font-size:12px;color:#777;margin:0 0 10px">Cada ministro recebe o seu link: ao tocar, já entra no app e é só instalar.</p>
+    <div style="background:#eef7f2;border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:13px"><b>${enviados}</b> de <b>${ativos.length}</b> já receberam</div>
+    <button onclick="enviarProximoEuMin()" style="width:100%;padding:13px;border:none;border-radius:10px;background:#25D366;color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:10px">🚀 Enviar para o próximo que falta</button>
+    <input id="enveu-busca" value="${e(document.getElementById('enveu-busca')?.value||'')}" oninput="_envEuTela()" placeholder="Buscar ministro" autocomplete="off" style="width:100%;padding:10px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;margin-bottom:6px;box-sizing:border-box">
+    <div style="max-height:44vh;overflow:auto">${lista.map(m=>{ const ok=_telValido(m), env=!!m.euministroEnviadoEm;
+      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #eee"><div style="flex:1;min-width:0"><p style="margin:0;font-size:14px;font-weight:600">${e(primeiroNomes(m.nome))}</p><p style="margin:0;font-size:11.5px;color:${ok?(env?'#1ba34d':'#888'):'#A32D2D'}">${ok?(env?'✓ Enviado em '+new Date(m.euministroEnviadoEm).toLocaleDateString('pt-BR'):'Ainda não enviado'):'⚠️ '+e(_motivoTelInvalido(m))}</p></div><button onclick="enviarEuMinPara('${m.id}')" ${ok?'':'disabled'} style="border:none;border-radius:18px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;background:${env?'#eee':'#25D366'};color:${env?'#555':'#fff'};${ok?'':'opacity:.4'}">${env?'↻ Reenviar':'📲 Enviar'}</button></div>`; }).join('')||'<p style="text-align:center;color:#999;font-size:13px">Ninguém encontrado.</p>'}</div>
+    <button onclick="sugFecharModal('modal-envio-eumin')" style="width:100%;margin-top:12px;padding:11px;border:1.5px solid #ddd;border-radius:10px;background:#fff;font-size:14px;font-weight:700;cursor:pointer">Fechar</button>`);
+}
+window._envEuTela = _envEuTela;
+window.enviarEuMinPara = async function(id){
+  const m = ministros.find(x=>x.id===id); if(!m || !_telValido(m)) return;
+  const url = `${_EUMIN_URL()}?m=${id}`;
+  const txt = `Olá, ${m.nome.split(' ')[0]}! 🙏\n\nAgora a MESCE tem o seu aplicativo: o *EuMinistro*.\n\nNele você vê suas escalas, a programação, sua carteirinha digital, avisos, caixinha e faltas, e pode avisar quando não puder servir.\n\nToque no seu link pessoal (já entra direto):\n${url}\n\nDepois, toque em *Instalar no meu celular* para ficar com o ícone na tela.\n\n_Coordenação MESCE_`;
+  const tel = (typeof formatarTelBR==='function') ? formatarTelBR(m.tel) : (m.tel||'').replace(/\D/g,'');
+  window.open(`https://wa.me/${tel}?text=${encodeURIComponent(txt)}`, 'sogi_zap_eumin');
+  const agora = Date.now(); m.euministroEnviadoEm = agora;
+  try{ await updateDoc(doc(db,'ministros',id), { euministroEnviadoEm: agora }); }catch(e){}
+  _envEuTela();
+};
+window.enviarProximoEuMin = function(){
+  const m = ministros.filter(x=>x.ativo!==false && !x.euministroEnviadoEm && _telValido(x)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))[0];
+  if(!m){ toast('✓ Todos já receberam o link.','ok'); return; }
+  enviarEuMinPara(m.id);
+};
 window.euminCopiarLink = async function(){
   try{ await navigator.clipboard.writeText(_EUMIN_URL()); toast('✓ Link do EuMinistro copiado','ok'); }
   catch(e){ window.prompt('Copie o link do EuMinistro:', _EUMIN_URL()); }
@@ -22300,7 +22334,8 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
   <div class="card" style="border:1.5px solid #c9a227;background:#fffdf3">
     <p class="ct" style="color:#7a5d00">📲 EuMinistro — o app dos ministros</p>
     <p style="font-size:12px;color:#666;line-height:1.6;margin:0 0 12px">Cada ministro instala no celular e vê sua escala, agenda, carteirinha, caixinha e faltas, e avisa ausência. Mande o link uma vez para todos.</p>
-    <button onclick="euminEnviarLink()" style="width:100%;padding:12px;border:none;border-radius:9px;background:#25D366;color:white;font-size:14px;font-weight:700;cursor:pointer">📤 Enviar o link do EuMinistro (WhatsApp)</button>
+    <button onclick="abrirEnvioEuMin()" style="width:100%;padding:12px;border:none;border-radius:9px;background:#25D366;color:white;font-size:14px;font-weight:700;cursor:pointer">📲 Enviar o link pessoal a cada ministro</button>
+    <button onclick="euminEnviarLink()" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #25D366;border-radius:9px;background:white;color:#1ba34d;font-size:13.5px;font-weight:700;cursor:pointer">📤 Mandar o link geral (grupo)</button>
     <button onclick="euminCopiarLink()" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #c9a227;border-radius:9px;background:white;color:#7a5d00;font-size:13.5px;font-weight:700;cursor:pointer">🔗 Copiar o link</button>
     <button onclick="abrirAvisosEuMin()" style="width:100%;margin-top:8px;padding:12px;border:none;border-radius:9px;background:#085041;color:white;font-size:14px;font-weight:700;cursor:pointer">📣 Avisos para os ministros</button>
   </div>
