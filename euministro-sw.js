@@ -1,5 +1,5 @@
 // EuMinistro — abre rápido e funciona com internet fraca. Só mexe nos arquivos do próprio app.
-const V = 'euministro-v2';
+const V = 'euministro-v3';
 const ARQ = ['euministro.html','euministro.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png','favicon-96.png','logo-basilica.jpg','logo-mesce.jpg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => Promise.all(ARQ.map(a => c.add(a).catch(()=>{})))).then(()=>self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('euministro-') && k !== V).map(k => caches.delete(k)))).then(()=>self.clients.claim())); });
