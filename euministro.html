@@ -244,6 +244,17 @@ details.cat .it{padding:9px 14px 11px;border-top:1px solid #edf3f0}details.cat .
 .resumo.er{background:#fdeaea;border-color:#e59a9a;color:#7a1f1f}
 .qk{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;margin:6px 8px 0 0;border-radius:20px;border:1.5px solid var(--v2);background:#fff;color:var(--v2);font-weight:700;font-size:15px}
 .ag-ok{margin-top:8px;font-weight:700;font-size:15px}
+.pres-top{display:flex;align-items:center;gap:16px}
+.pres-top .pct{font-size:46px;font-weight:800;color:var(--v2);line-height:1}
+.pres-top .tx{flex:1;min-width:0;font-size:16px;line-height:1.35}
+.bar{height:9px;background:#e1ebe7;border-radius:6px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#0a9a72,#12b886)}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.tile{background:#f4f8f6;border:1px solid #e1ebe7;border-radius:14px;padding:11px 6px;text-align:center;font-size:14px;color:var(--mut);line-height:1.3}
+.tile .e{font-size:22px;display:block}.tile b{display:block;font-size:15.5px;color:var(--txt);margin-top:2px}
+.pr-i{display:flex;gap:12px;align-items:flex-start;padding:13px 0;border-bottom:1px solid #edf2ef}.pr-i:last-child{border-bottom:0}
+.pr-ic{font-size:24px;line-height:1.2}.pr-tx{flex:1;min-width:0}.pr-st{flex:0 0 auto;text-align:right}
+.pr-nt{font-size:14.5px;color:var(--mut);margin-top:3px}
 .ani{padding:10px 0;border-bottom:1px solid #edf2ef}.ani:last-child{border-bottom:0}
 .litdia{border-left:8px solid #b9c4bf;background:#f6faf8;border-radius:12px;padding:9px 12px;margin:0 0 10px}.litdia.verde{border-left-color:#1f8a4c}.litdia.roxo{border-left-color:#6b3fa0}.litdia.vermelho{border-left-color:#b3261e}.litdia.rosa{border-left-color:#e58fb0}
 .litdia b{display:block;font-size:17px;margin-bottom:4px}.litdia small{color:var(--mut);font-size:14.5px;display:block;margin-top:3px}
@@ -358,13 +369,23 @@ async function getDocs(ref){ return viaRest(async()=>{
     } else { let tk=''; do{ const r=await fetchT(`${BASE}/${ref.col}?pageSize=300${tk?'&pageToken='+encodeURIComponent(tk):''}&${K}`,{},12000); if(!r.ok) throw new Error('http '+r.status); const j=await r.json(); (j.documents||[]).forEach(d=>docs.push(snapDoc(d.name.split('/').pop(),d.fields||{}))); tk=j.nextPageToken||''; }while(tk); }
     return {docs,size:docs.length,empty:!docs.length}; },
   async({F,db})=>{ const c=F.collection(db,ref.col); const q=ref.w?F.query(c,...ref.w.map(w=>F.where(w.f,w.op,w.v))):c; const sn=await F.getDocs(q); return {docs:sn.docs.map(d=>({id:d.id,exists:()=>true,data:()=>d.data()})),size:sn.size,empty:sn.empty}; }); }
+async function consulta(col,filtros,campos){   // busca só o que precisa (filtros e campos); devolve [{id,...dados}]
+  const OPS={'in':'IN','==':'EQUAL','>=':'GREATER_THAN_OR_EQUAL','<=':'LESS_THAN_OR_EQUAL'};
+  return viaRest(async()=>{
+    const flt=filtros.map(w=>({fieldFilter:{field:{fieldPath:w.f.split('.').map(fp).join('.')},op:OPS[w.op],value:w.op==='in'?{arrayValue:{values:w.v.map(toFs)}}:toFs(w.v)}}));
+    const sq={from:[{collectionId:col}]}; if(flt.length) sq.where=flt.length>1?{compositeFilter:{op:'AND',filters:flt}}:flt[0];
+    if(campos) sq.select={fields:campos.map(f=>({fieldPath:f.split('.').map(fp).join('.')}))};
+    const r=await fetchT(`${BASE}:runQuery?${K}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:sq})},15000); if(!r.ok) throw new Error('http '+r.status);
+    return (await r.json()).filter(x=>x.document).map(x=>({id:x.document.name.split('/').pop(),...fromFlds(x.document.fields||{})}));
+  },async({F,db})=>{ const q=F.query(F.collection(db,col),...filtros.map(w=>F.where(w.f,w.op,w.v))); const sn=await F.getDocs(q); return sn.docs.map(d=>({id:d.id,...d.data()})); });
+}
 async function addDoc(col,data){ return viaRest(async()=>{ const r=await fetchT(`${BASE}/${col.col}?${K}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); const j=await r.json(); return {id:j.name.split('/').pop()}; },
   async({F,db})=>{ const d=await F.addDoc(F.collection(db,col.col),tsSdk(F,data)); return {id:d.id}; }); }
 async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`${docUrl(ref)}?${K}`,{method:'DELETE'}); if(!r.ok&&r.status!==404) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.7.1';
+const VERSAO='1.8.0';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -390,7 +411,7 @@ const ls={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v
 function toast(t,ms=2600){const el=document.createElement('div');el.id='toast';el.textContent=t;document.body.appendChild(el);setTimeout(()=>el.remove(),ms);}
 
 /* ================= ESTADO ================= */
-const S={m:null,comp:[],fin:[],eventos:[],avisos:[],caix:null,faltas:[],aus:[],pronto:false,agMes:null,agSel:null,escAba:'prox'};
+const S={m:null,comp:[],fin:[],eventos:[],avisos:[],caix:null,faltas:[],pres:[],aus:[],pronto:false,agMes:null,agSel:null,escAba:'prox'};
 
 /* ================= ABERTURA ================= */
 (function montaSplash(){
@@ -422,7 +443,7 @@ const TEMPO_SPLASH=12000;   // quem já tem acesso vê a abertura por 12 s (ou t
 if(ID0) $('splash').classList.add('auto');
 /* Guarda o último resultado no aparelho: o app abre NA HORA com ele e atualiza por trás */
 function lerCache(id){ try{ const c=JSON.parse(ls.g('eumin_cache_'+id)||'null'); if(c&&c.m){ c.m.foto=ls.g('eumin_foto_'+id)||null; } return c; }catch(e){ return null; } }
-function salvaCache(){ try{ const {m,comp,fin,eventos,avisos,caix,faltas,aus}=S; const mm={...m}; const foto=mm.foto; delete mm.foto; ls.s('eumin_cache_'+m.id,JSON.stringify({m:mm,comp,fin,eventos,avisos,caix,faltas,aus,t:Date.now()})); if(foto) ls.s('eumin_foto_'+m.id,foto); }catch(e){} }
+function salvaCache(){ try{ const {m,comp,fin,eventos,avisos,caix,faltas,aus,pres}=S; const mm={...m}; const foto=mm.foto; delete mm.foto; ls.s('eumin_cache_'+m.id,JSON.stringify({m:mm,comp,fin,eventos,avisos,caix,faltas,aus,pres,t:Date.now()})); if(foto) ls.s('eumin_foto_'+m.id,foto); }catch(e){} }
 const mostraLogin=(msg)=>{ $('login').classList.remove('oculto'); if(msg) $('lg-erro').textContent=msg; };
 
 let splashFeito=false, bootOk=null;
@@ -525,18 +546,54 @@ async function carregaTudo(){
   }));
   // ausências do ministro
   P.push(tenta(async()=>{const sn=await getDocs(query(collection(db,'ausencias'),where('ministroId','==',id))); S.aus=sn.docs.map(d=>({id:d.id,...d.data()})).filter(a=>a.ministroId===id);}));
-  // faltas
-  const fl=[];
-  [['presencas','Missa'],['reunioes','Reunião'],['adoracoes','Adoração']].forEach(([col,tp])=>P.push(tenta(async()=>{
-    const sn=await getDocs(query(collection(db,col),where('registros.'+id+'.status','in',['F','J'])));
-    sn.docs.forEach(d=>{const x=d.data(); const r=(x.registros||{})[id]; if(r&&(r.status==='F'||r.status==='J')) fl.push({key:col+'/'+d.id,tipo:tp,iso:x.data||d.id.slice(0,10),hora:x.horario||'',status:r.status,just:r.justificativa||''});});
-  })));
+  // presenças e faltas (missa, reunião, adoração)
+  P.push(carregaPres());
   await Promise.all(P);
   S.comp=[]; fin.forEach(f=>extrai(f.d,f.t).forEach(c=>S.comp.push({...c,tipo:f.t==='dom'?'Dominical':'Semanal'})));
   S.fin=enxuga(fin);
-  S.faltas=fl.filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x.iso)).sort((a,b)=>b.iso.localeCompare(a.iso));
   S.pronto=true; S.agMes=S.agMes||{a:hoje.getFullYear(),m:hoje.getMonth()}; salvaCache();
   if(!(S.pag==='aus'||$('modal').innerHTML)) renderTudo();
+}
+
+/* ================= PRESENÇA (mesma regra do S.O.G.I.) =================
+   Missa: vale o que o responsável/quiosque registrou (P presente, F falta, J justificada, S substituição).
+   Reunião e Adoração: presente = leitura da carteirinha (ou marcação manual); quem não tem presença registrada
+   depois que o dia do evento terminou conta como falta. Nada antes do início do controle digital entra na conta. */
+const CORTE_MISSA_DOM='2026-09-06', CORTE_MISSA_SEM='2026-09-07', CORTE_REUN_ADOR='2026-09-02';
+function interpretaPres(reg,missa){
+  if(reg&&typeof reg==='string') reg={status:reg};
+  if(!reg||typeof reg!=='object') return 'nenhum';
+  if(typeof reg.status==='string'&&reg.status){
+    if(reg.status==='P') return 'P'; if(reg.status==='J') return 'J';
+    if(reg.status==='F') return reg.justificado?'J':'F';
+    if(reg.status==='S'&&missa) return 'S';
+    return 'nenhum';
+  }
+  if(reg.presente===true) return 'P';
+  if(reg.presente===false) return reg.justificado?'J':'F';
+  return 'nenhum';
+}
+async function carregaPres(){
+  const id=S.m.id, hoje=hojeISO(), campos=['data','horario','registros.'+id], ehIso=x=>/^\d{4}-\d{2}-\d{2}$/.test(x||'');
+  try{
+    const [ms,re,ad]=await Promise.all([
+      consulta('presencas',[{f:'registros.'+id+'.status',op:'in',v:['P','F','J','S']}],campos),
+      consulta('reunioes',[{f:'data',op:'>=',v:CORTE_REUN_ADOR},{f:'data',op:'<=',v:hoje}],campos),
+      consulta('adoracoes',[{f:'data',op:'>=',v:CORTE_REUN_ADOR},{f:'data',op:'<=',v:hoje}],campos)]);
+    const out=[];
+    ms.forEach(d=>{ const iso=d.data||String(d.id).slice(0,10); if(!ehIso(iso)||iso>hoje) return;
+      if(iso<(dIso(iso).getDay()===0?CORTE_MISSA_DOM:CORTE_MISSA_SEM)) return;
+      const reg=(d.registros||{})[id], st=interpretaPres(reg,true); if(st==='nenhum') return;
+      out.push({key:'presencas/'+d.id,tipo:'Missa',iso,hora:d.horario||'',st,just:(reg&&reg.justificativa)||''}); });
+    [[re,'reunioes','Reunião'],[ad,'adoracoes','Adoração']].forEach(([L,col,tp])=>L.forEach(d=>{ const iso=d.data; if(!ehIso(iso)||iso<CORTE_REUN_ADOR||iso>hoje) return;
+      const reg=(d.registros||{})[id]; let st=interpretaPres(reg,false), auto=false;
+      if(iso===hoje&&st!=='P'&&st!=='J') return;                 // hoje ainda não terminou: só entra quem já está presente
+      if(st==='nenhum'){ st='F'; auto=true; }                     // dia já passou sem presença registrada
+      out.push({key:col+'/'+d.id,tipo:tp,iso,hora:'',st,auto,just:(reg&&reg.justificativa)||''}); }));
+    out.sort((a,b)=>b.iso.localeCompare(a.iso)||(b.hora||'').localeCompare(a.hora||''));
+    S.pres=out; S.faltas=out.filter(x=>x.st==='F'||x.st==='J').map(x=>({key:x.key,tipo:x.tipo,iso:x.iso,hora:x.hora,status:x.st,just:x.just}));
+    return true;
+  }catch(e){ console.warn('[EuMinistro] presença',e); return false; }
 }
 
 /* ================= NAVEGAÇÃO ================= */
@@ -549,7 +606,7 @@ function irPara(p){
 window.irPara=irPara;
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>irPara(b.dataset.p));
 function renderTudo(){ renderPag(S.pag||'inicio'); atualizaSelos(); }
-function renderPag(p){ ({inicio:rInicio,escalas:rEscalas,agenda:rAgenda,cart:rCart,mais:rMais,avisos:rAvisos,caixa:rCaixa,faltas:rFaltas,aus:rAus,missas:rMissas,palavra:rPalavra,rito:rRito,normas:rNormas,aniv:rAniv}[p]||rInicio)(); }
+function renderPag(p){ ({inicio:rInicio,escalas:rEscalas,agenda:rAgenda,cart:rCart,mais:rMais,avisos:rAvisos,caixa:rCaixa,faltas:rPres,aus:rAus,missas:rMissas,palavra:rPalavra,rito:rRito,normas:rNormas,aniv:rAniv}[p]||rInicio)(); }
 
 /* ================= CÁLCULOS ================= */
 const agora=()=>{const d=new Date();return {iso:isoDe(d),min:d.getHours()*60+d.getMinutes()};};
@@ -867,7 +924,7 @@ function rMais(){
    <button class="menu" onclick="irPara('aniv')"><span class="e">🎂</span><span>Aniversariantes<small>Do dia, dos próximos dias e do mês</small></span></button>
    <div class="sec">Meu ministério</div>
    <button class="menu" onclick="irPara('caixa')"><span class="e">💰</span><span>Minha caixinha<small>${cx?(cx.emDia?'Você está em dia ✓':'Há meses em aberto'):'Carregando…'}</small></span>${cx&&!cx.emDia?'<span class="pt">!</span>':''}</button>
-   <button class="menu" onclick="irPara('faltas')"><span class="e">📝</span><span>Minhas faltas<small>Faltas e justificativas</small></span>${n2?`<span class="pt">${n2}</span>`:''}</button>
+   <button class="menu" onclick="irPara('faltas')"><span class="e">✅</span><span>Minha presença<small>Presenças, faltas e justificativas</small></span>${n2?`<span class="pt">${n2}</span>`:''}</button>
    <button class="menu" onclick="irPara('aus')"><span class="e">🙏</span><span>Avisar ausência<small>Não vou poder servir — justificar</small></span></button>
    <div class="sec">Aplicativo</div>
    <button class="menu oculto" id="bt-instalar-mais" onclick="instalarApp()"><span class="e">📲</span><span>Instalar no meu celular<small>Ícone na tela inicial, abre como app</small></span></button>
@@ -1301,14 +1358,34 @@ function rCaixa(){
 }
 
 /* ================= FALTAS / JUSTIFICATIVA ================= */
-function rFaltas(){
-  const m=S.m, fr=m.faltasReuniao||0, fa=m.faltasAdoracao||0, F=S.faltas, vistas=new Set(JSON.parse(ls.g('eumin_faltas_vistas')||'[]'));
-  $('p-faltas').innerHTML=`<h2>📝 Minhas faltas</h2>
-   <div class="card"><div class="lin"><span>Faltas em reuniões</span><b>${fr}</b></div><div class="lin"><span>Faltas em adorações</span><b>${fa}</b></div></div>
-   ${(fr>=3||fa>=3)?'<div class="alerta amarelo"><span class="ic">🟡</span><div><b>Atenção</b>Você chegou a 3 faltas. Converse com a Coordenação.</div></div>':''}
-   <div class="card"><h3>Registros</h3>${F.length?F.map(f=>`<div class="lin" style="align-items:flex-start"><span><b>${br(f.iso)}</b> · ${f.tipo}${f.hora?' '+esc(f.hora):''}${f.just?`<br><span class="mut">“${esc(f.just)}”</span>`:''}</span><span style="text-align:right">${f.status==='J'?'<span class="tag ok">Justificada</span>':'<span class="tag pen">Falta</span><br><button class="bt2" style="margin-top:6px;padding:7px 10px;font-size:14px" onclick="justificar(\''+f.key+'\')">Justificar</button>'}</span></div>`).join(''):'<p class="mut">Nenhuma falta registrada. Deus abençoe sua presença! 🙏</p>'}</div>`;
-  ls.s('eumin_faltas_vistas',JSON.stringify([...new Set([...vistas,...F.map(f=>f.key)])])); atualizaSelos();
+function rPres(){
+  const L=S.pres||[], T=['Missa','Reunião','Adoração'], ICO={Missa:'⛪','Reunião':'📋','Adoração':'🙏'}, PL={Missa:'Missas','Reunião':'Reuniões','Adoração':'Adorações'};
+  const n=(tp,st)=>L.filter(x=>x.tipo===tp&&x.st===st).length, tot=st=>L.filter(x=>x.st===st).length;
+  const P=tot('P'), F=tot('F'), J=tot('J'), pct=(P+F)?Math.round(P/(P+F)*100):null;
+  const amar=n('Missa','F')>=3||(n('Reunião','F')+n('Adoração','F'))>=3;
+  const fl=S.presF||'todas', vis=L.filter(x=>fl==='todas'||(fl==='pres'&&x.st==='P')||(fl==='falt'&&(x.st==='F'||x.st==='J')));
+  const vistas=new Set(JSON.parse(ls.g('eumin_faltas_vistas')||'[]'));
+  const TAG={P:'<span class="tag ok">Presente</span>',F:'<span class="tag pen">Falta</span>',J:'<span class="tag ref">Justificada</span>',S:'<span class="tag fut">Substituição</span>'};
+  const aviso=x=>S.aus.some(a=>a.de<=x.iso&&x.iso<=a.ate);
+  const linha=x=>`<div class="pr-i"><div class="pr-ic">${ICO[x.tipo]}</div><div class="pr-tx"><b>${x.tipo}${x.hora?' · '+esc(x.hora):''}</b><br><span class="mut">${dsemN(x.iso)}, ${br(x.iso)}</span>
+    ${x.st==='F'?`<div class="pr-nt">${aviso(x)?'Você havia avisado ausência neste dia.':'Sem aviso prévio.'}</div>`:''}
+    ${x.st==='J'&&x.just?`<div class="pr-nt">“${esc(x.just)}”</div>`:''}
+    ${x.st==='F'?`<button class="bt2" style="margin-top:8px;padding:8px 12px;font-size:14.5px" onclick="justificar('${x.key}')">✍️ Justificar</button>`:''}</div><div class="pr-st">${TAG[x.st]||''}</div></div>`;
+  const meses=[...new Set(vis.map(x=>x.iso.slice(0,7)))];
+  const lista=meses.map(m=>`<div class="sec2">${MES_NOME[+m.slice(5)-1]} de ${m.slice(0,4)}</div><div class="card" style="padding-top:4px;padding-bottom:4px">${vis.filter(x=>x.iso.startsWith(m)).map(linha).join('')}</div>`).join('');
+  $('p-faltas').innerHTML=`<h2>✅ Minha presença</h2>
+   <div class="card">${pct===null?`<p class="mut" style="margin:0">Ainda não há presenças registradas para você. Quando você apresentar a carteirinha (QR Code) na reunião ou na adoração, ou o responsável marcar você na missa, aparece aqui.</p>`
+    :`<div class="pres-top"><div class="pct">${pct}%</div><div class="tx"><b>Sua frequência</b><br>${P} presença${P!==1?'s':''} · ${F} falta${F!==1?'s':''}${J?` · ${J} justificada${J!==1?'s':''}`:''}</div></div><div class="bar"><i style="width:${pct}%"></i></div>`}
+    <div class="tiles">${T.map(tp=>`<div class="tile"><span class="e">${ICO[tp]}</span>${PL[tp]}<b>${n(tp,'P')} presença${n(tp,'P')!==1?'s':''}</b><span style="color:${n(tp,'F')?'#a32d2d':'inherit'}">${n(tp,'F')} falta${n(tp,'F')!==1?'s':''}</span></div>`).join('')}</div></div>
+   ${amar?'<div class="alerta amarelo"><span class="ic">🟡</span><div><b>Atenção</b>Você chegou a 3 faltas. Converse com a Coordenação.</div></div>':''}
+   <div class="sel"><button data-f="todas" class="${fl==='todas'?'on':''}">Tudo</button><button data-f="pres" class="${fl==='pres'?'on':''}">Presenças</button><button data-f="falt" class="${fl==='falt'?'on':''}">Faltas</button></div>
+   ${lista||`<div class="card"><p class="mut" style="margin:0">${L.length?'Nada para mostrar neste filtro.':'Nenhum registro ainda.'}</p></div>`}
+   <button class="bt2 g" style="margin-top:4px" onclick="atualizaPres()">🔄 Atualizar agora</button>
+   <p class="mut" style="text-align:center;margin-top:12px">Desde o início do controle digital (setembro de 2026). Reunião e adoração: quem não tem presença registrada depois do dia do evento aparece com falta. Esteve presente e não aparece? Fale com a Coordenação.</p>`;
+  document.querySelectorAll('#p-faltas .sel button').forEach(b=>b.onclick=()=>{S.presF=b.dataset.f;rPres();});
+  ls.s('eumin_faltas_vistas',JSON.stringify([...new Set([...vistas,...(S.faltas||[]).map(f=>f.key)])])); atualizaSelos();
 }
+window.atualizaPres=async function(){ toast('Atualizando…',1200); const ok=await carregaPres(); if(ok) salvaCache(); renderPag(S.pag||'faltas'); toast(ok?'✓ Atualizado':'Não consegui atualizar agora. Confira a internet.'); };
 window.ciente=function(key){ const v=new Set(JSON.parse(ls.g('eumin_faltas_vistas')||'[]')); v.add(key); ls.s('eumin_faltas_vistas',JSON.stringify([...v])); atualizaSelos(); renderPag(S.pag); };
 window.justificar=function(key){
   const f=S.faltas.find(x=>x.key===key); if(!f)return;
@@ -1437,7 +1514,7 @@ window.fechaModal=()=>{$('modal').innerHTML='';};
 if(ID0){
   const d0=lerDir(); if(d0) S.dir=d0.l;
   const c=lerCache(ID0);
-  if(c){ Object.assign(S,{m:c.m,comp:c.comp||[],fin:c.fin||[],eventos:c.eventos||[],avisos:c.avisos||[],caix:c.caix,faltas:c.faltas||[],aus:c.aus||[],pronto:true,agMes:{a:new Date().getFullYear(),m:new Date().getMonth()}}); abreApp(); renderTudo(); }
+  if(c){ Object.assign(S,{m:c.m,comp:c.comp||[],fin:c.fin||[],eventos:c.eventos||[],avisos:c.avisos||[],caix:c.caix,faltas:c.faltas||[],pres:c.pres||[],aus:c.aus||[],pronto:true,agMes:{a:new Date().getFullYear(),m:new Date().getMonth()}}); abreApp(); renderTudo(); }
   bootOk=entraPorId(ID0);   // já começa a buscar durante a animação de abertura
 }
 
