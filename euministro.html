@@ -225,7 +225,15 @@ details.cat summary{padding:14px;font-weight:800;font-size:17.5px;cursor:pointer
 details.cat .it{padding:9px 14px 11px;border-top:1px solid #edf3f0}details.cat .it b{font-size:17px}details.cat .it p{margin:3px 0 0;color:#33443e}
 .mtag{display:inline-block;margin-left:8px;background:var(--v2);color:#fff;border-radius:10px;padding:1px 9px;font-size:12.5px;font-weight:800;vertical-align:2px}
 .sec{font-size:13px;letter-spacing:1.6px;text-transform:uppercase;color:var(--mut);font-weight:800;margin:16px 4px 8px}
-.p-lit{background:#c9a227}.p-nota{background:#8a4fd6}
+.p-lit{background:#8b1e3f}.p-nota{background:#8a4fd6}
+.cal .pts i.p-lit{border-radius:1px;transform:rotate(45deg)}
+.leg i.p-lit{width:8px;height:8px;border-radius:1px;transform:rotate(45deg);margin:0 8px 0 2px}
+.sec2{font-size:13px;letter-spacing:1.4px;text-transform:uppercase;color:var(--mut);font-weight:800;margin:16px 0 8px}
+#p-inicio>.sec:first-child{margin-top:4px}
+.ctt{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ctt a{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border-radius:19px;border:1.5px solid var(--v2);background:#fff;color:var(--v2);font-size:14.5px;font-weight:700;text-decoration:none}
+.ctt.cl a{background:transparent;border-color:rgba(255,255,255,.8);color:#fff}
+.ani{padding:10px 0;border-bottom:1px solid #edf2ef}.ani:last-child{border-bottom:0}
 .litdia{border-left:8px solid #b9c4bf;background:#f6faf8;border-radius:12px;padding:9px 12px;margin:0 0 10px}.litdia.verde{border-left-color:#1f8a4c}.litdia.roxo{border-left-color:#6b3fa0}.litdia.vermelho{border-left-color:#b3261e}.litdia.rosa{border-left-color:#e58fb0}
 .litdia b{display:block;font-size:17px;margin-bottom:4px}.litdia small{color:var(--mut);font-size:14.5px;display:block;margin-top:3px}
 .nota-i{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#f7f2ff;border:1px solid #d9c8f3;border-radius:12px;padding:10px 12px;margin-bottom:8px}
@@ -291,6 +299,7 @@ details.cat .it{padding:9px 14px 11px;border-top:1px solid #edf3f0}details.cat .
   <section class="pg oculto" id="p-palavra"></section>
   <section class="pg oculto" id="p-rito"></section>
   <section class="pg oculto" id="p-normas"></section>
+  <section class="pg oculto" id="p-aniv"></section>
 
   <nav class="nav">
     <button data-p="inicio" class="on"><span class="e">🏠</span>Início</button>
@@ -344,7 +353,7 @@ async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`$
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.5.0';
+const VERSAO='1.6.0';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -493,6 +502,8 @@ async function carregaTudo(){
   const fin=[]; mks.forEach(mk=>['dom','sem'].forEach(t=>P.push(tenta(async()=>{const d=await getDoc(doc(db,'escalas_finalizadas',mk+'_'+t)); if(d.exists()) fin.push({t,mk,d:d.data()});}))));
   // eventos
   P.push(tenta(async()=>{const sn=await getDocs(collection(db,'eventos')); S.eventos=sn.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.data);}));
+  // lista de ministros (telefone do responsável e aniversários)
+  P.push(carregaDir());
   // avisos
   P.push(tenta(async()=>{const d=await getDoc(doc(db,'config','avisos')); S.avisos=d.exists()?(d.data().lista||[]):[];}));
   // caixinha
@@ -527,7 +538,7 @@ function irPara(p){
 window.irPara=irPara;
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>irPara(b.dataset.p));
 function renderTudo(){ renderPag(S.pag||'inicio'); atualizaSelos(); }
-function renderPag(p){ ({inicio:rInicio,escalas:rEscalas,agenda:rAgenda,cart:rCart,mais:rMais,avisos:rAvisos,caixa:rCaixa,faltas:rFaltas,aus:rAus,missas:rMissas,palavra:rPalavra,rito:rRito,normas:rNormas}[p]||rInicio)(); }
+function renderPag(p){ ({inicio:rInicio,escalas:rEscalas,agenda:rAgenda,cart:rCart,mais:rMais,avisos:rAvisos,caixa:rCaixa,faltas:rFaltas,aus:rAus,missas:rMissas,palavra:rPalavra,rito:rRito,normas:rNormas,aniv:rAniv}[p]||rInicio)(); }
 
 /* ================= CÁLCULOS ================= */
 const agora=()=>{const d=new Date();return {iso:isoDe(d),min:d.getHours()*60+d.getMinutes()};};
@@ -549,32 +560,98 @@ function avisosNovos(c){ const v=new Set(JSON.parse(ls.g('eumin_avisos_vistos')|
 function marcaVistos(lista){ const v=new Set(JSON.parse(ls.g('eumin_avisos_vistos')||'[]')); lista.forEach(a=>v.add(a.id)); ls.s('eumin_avisos_vistos',JSON.stringify([...v])); atualizaSelos(); }
 function atualizaSelos(){ const n=faltasNovas().length+avisosNovos().length+((caixinhaPend()||{}).emDia===false?1:0); const p=$('pt-mais'); p.textContent=n; p.classList.toggle('oculto',!n); }
 
+/* ================= CONTATOS E ANIVERSARIANTES ================= */
+/* Lista leve dos ministros (nome, telefone, nascimento). Fica guardada no aparelho e só é baixada de novo a cada 3 dias. */
+const nn=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const primNome=n=>String(n||'').trim().split(/\s+/)[0]||'';
+const nomeCurto=n=>{const p=String(n||'').trim().split(/\s+/); return p.length>1?p[0]+' '+p[p.length-1]:(p[0]||'');};
+function lerDir(){ try{ const c=JSON.parse(ls.g('eumin_dir')||'null'); return c&&Array.isArray(c.l)?c:null; }catch(e){ return null; } }
+async function listaDir(){
+  const r=await fetchT(`${BASE}:runQuery?${K}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({structuredQuery:{from:[{collectionId:'ministros'}],select:{fields:[{fieldPath:'nome'},{fieldPath:'tel'},{fieldPath:'ativo'},{fieldPath:'nascimento'}]}}})},12000);
+  if(!r.ok) throw new Error('http '+r.status);
+  return (await r.json()).filter(x=>x.document).map(x=>{ const f=fromFlds(x.document.fields); const q=String(f.nascimento||'').split('-'), mm=+q[1], dd=+q[2];
+    return {nome:f.nome||'',tel:f.tel==null?'':String(f.tel),ativo:f.ativo!==false,nasc:(mm>=1&&mm<=12&&dd>=1&&dd<=31)?pad(mm)+'-'+pad(dd):''}; });
+}
+async function carregaDir(){
+  const c=lerDir(); if(c) S.dir=c.l;
+  if(c&&Date.now()-c.t<72*3600*1000){ S.dirErro=false; return; }
+  try{ const l=(await listaDir()).filter(x=>x.nome&&x.ativo).map(x=>({nome:x.nome,tel:x.tel,nasc:x.nasc})); S.dir=l; S.dirErro=false; ls.s('eumin_dir',JSON.stringify({t:Date.now(),l})); }
+  catch(e){ console.warn('[EuMinistro] lista de ministros',e); if(!c) S.dirErro=true; }
+}
+/* Telefone do responsável: só aparece se o nome bater exatamente com um cadastro (nada de adivinhar) */
+function telDe(nome){ const k=nn(nome); if(!k||!S.dir) return ''; const x=S.dir.find(y=>y.tel&&nn(y.nome)===k); if(!x) return ''; const d=normTel(x.tel); return d.length>=10&&d.length<=11?d:''; }
+function contatoResp(nome,hora,iso,claro){
+  if(!nome||!S.m||nn(nome)===nn(S.m.nome)) return ''; const d=telDe(nome); if(!d) return '';
+  const msg=`Olá, ${primNome(nome)}! Aqui é ${primNome(S.m.nome)}, da MESCE.`+(hora?` Sobre a missa das ${hora}${iso?' do dia '+brc(iso):''}.`:'');
+  return `<div class="ctt${claro?' cl':''}"><a href="tel:+55${d}">📞 Ligar</a><a href="https://wa.me/55${d}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>`;
+}
+const mmdd=d=>pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const bissexto=y=>(y%4===0&&y%100!==0)||y%400===0;
+function nascNoAno(nasc,y){ let [m,d]=nasc.split('-').map(Number); if(m===2&&d===29&&!bissexto(y)) d=28; return pad(m)+'-'+pad(d); }
+const comNasc=()=>(S.dir||[]).filter(x=>x.nasc);
+function anivHoje(){ const h=new Date(), k=mmdd(h), y=h.getFullYear(); return comNasc().filter(x=>nascNoAno(x.nasc,y)===k).sort((a,b)=>a.nome.localeCompare(b.nome)); }
+function anivProx(n){ const h=new Date(), out=[]; for(let i=1;i<=n;i++){ const t=new Date(h.getFullYear(),h.getMonth(),h.getDate()+i), k=mmdd(t), y=t.getFullYear(); comNasc().filter(x=>nascNoAno(x.nasc,y)===k).sort((a,b)=>a.nome.localeCompare(b.nome)).forEach(x=>out.push({x,i,t})); } return out; }
+function anivMes(m){ const y=new Date().getFullYear(); return comNasc().filter(x=>+x.nasc.slice(0,2)===m+1).map(x=>({x,dia:+nascNoAno(x.nasc,y).slice(3)})).sort((a,b)=>a.dia-b.dia||a.x.nome.localeCompare(b.x.nome)); }
+function parabensLink(x){
+  if(nn(x.nome)===nn(S.m.nome)) return ''; const d=telDe(x.nome); if(!d) return '';
+  const msg=`Parabéns, ${primNome(x.nome)}! Que Deus abençoe a sua vida e o seu ministério. Um abraço, ${primNome(S.m.nome)} - MESCE Nazaré.`;
+  return `<div class="ctt"><a href="https://wa.me/55${d}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 Parabenizar</a></div>`;
+}
+function cardAnivHome(){
+  const L=anivHoje(); if(!L.length) return '';
+  const eu=L.find(x=>nn(x.nome)===nn(S.m.nome)), outros=L.filter(x=>x!==eu);
+  const tit=eu?'Feliz aniversário, '+esc(primNome(S.m.nome))+'!':(outros.length>1?'Aniversariantes de hoje':'Aniversariante de hoje');
+  return `<div class="sec">Aniversariantes</div><div class="card"><h3>🎂 ${tit}</h3>
+   ${eu?'<p style="margin:2px 0 6px">Que Deus abençoe a sua vida e o seu ministério.</p>':''}
+   ${eu&&outros.length?'<p class="mut" style="margin:6px 0 0">Também faz aniversário hoje:</p>':''}
+   ${outros.map(x=>`<div class="ani"><b>${esc(nomeCurto(x.nome))}</b>${parabensLink(x)}</div>`).join('')}
+   <div class="ctt"><a href="#" onclick="irPara('aniv');return false">Ver aniversariantes</a></div></div>`;
+}
+function rAniv(){
+  const hj=new Date(), aba=S.anivAba||'prox'; if(S.anivMes==null) S.anivMes=hj.getMonth();
+  const eu=x=>nn(x.nome)===nn(S.m.nome)?' <span class="tag ok">Você</span>':'';
+  let corpo;
+  if(!S.dir) corpo=`<div class="card"><p class="mut">${S.dirErro?'Não consegui carregar a lista agora. Confira a internet e abra esta tela de novo.':'⏳ Carregando…'}</p></div>`;
+  else if(aba==='prox'){
+    const h0=anivHoje(), px=anivProx(7);
+    corpo=`<div class="sec2">Hoje</div><div class="card">${h0.length?h0.map(x=>`<div class="ani"><b>${esc(x.nome)}</b>${eu(x)}${parabensLink(x)}</div>`).join(''):'<p class="mut">Hoje não há aniversariantes.</p>'}</div>
+     <div class="sec2">Próximos 7 dias</div><div class="card">${px.length?px.map(o=>`<div class="ani"><b>${esc(o.x.nome)}</b>${eu(o.x)}<div class="mut">${brc(isoDe(o.t))} · ${o.i===1?'amanhã':'em '+o.i+' dias'}</div></div>`).join(''):'<p class="mut">Nenhum aniversariante nos próximos 7 dias.</p>'}</div>`;
+  } else {
+    const m=S.anivMes, L=anivMes(m), y=hj.getFullYear();
+    corpo=`<div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px"><button class="bt2" id="an-ant">‹</button><b style="font-size:19px">${MES_NOME[m]}</b><button class="bt2" id="an-prox">›</button></div>
+     ${L.length?L.map(o=>{ const iso=`${y}-${pad(m+1)}-${pad(o.dia)}`, h1=(m===hj.getMonth()&&o.dia===hj.getDate()); return `<div class="ani"><b>${esc(o.x.nome)}</b>${eu(o.x)}<div class="mut">${pad(o.dia)}/${pad(m+1)} · ${dsem(iso)}${h1?' · <b>HOJE</b>':''}</div>${h1?parabensLink(o.x):''}</div>`; }).join(''):'<p class="mut">Nenhum aniversariante neste mês.</p>'}</div>`;
+  }
+  $('p-aniv').innerHTML=`<h2>🎂 Aniversariantes</h2><div class="sel"><button data-a="prox" class="${aba==='prox'?'on':''}">Hoje e próximos</button><button data-a="mes" class="${aba==='mes'?'on':''}">Por mês</button></div>${corpo}`;
+  document.querySelectorAll('#p-aniv .sel button').forEach(b=>b.onclick=()=>{S.anivAba=b.dataset.a;rAniv();});
+  const a=$('an-ant'), n=$('an-prox'); if(a) a.onclick=()=>{S.anivMes=(S.anivMes+11)%12;rAniv();}; if(n) n.onclick=()=>{S.anivMes=(S.anivMes+1)%12;rAniv();};
+}
+
 /* ================= INÍCIO ================= */
 function contagem(iso){ const n=agora(); const d=Math.round((dIso(iso)-dIso(n.iso))/86400000); return d===0?'HOJE':d===1?'AMANHÃ':`em ${d} dias`; }
 function rInicio(){
-  const P=proximas(), prox=P[0], h=[];
+  const P=proximas(), prox=P[0], at=[], mn=[];   // at = Atenção (pede ação) · mn = Meu ministério
   if(prox){
     const c=prox.c, dias=Math.round((dIso(prox.iso)-dIso(agora().iso))/86400000);
-    h.push(`<div class="card prox"><h3>${c.ref?'⭐ Seu próximo reforço':'🕊️ Seu próximo compromisso'}</h3>
+    mn.push(`<div class="card prox"><h3>${c.ref?'⭐ Seu próximo reforço':'🕊️ Seu próximo compromisso'}</h3>
       <div class="qd">${dsemN(prox.iso)}, ${brc(prox.iso)} · ${esc(c.hora)}</div>
       <p style="color:#d9efe7">${c.ref?esc(c.refLabel||'Reforço'):('Escala '+c.tipo)} · <b style="color:#f3dc8a">${contagem(prox.iso)}</b></p>
-      ${c.resp?`<p style="color:#d9efe7">Responsável: <b>${esc(c.resp)}</b></p>`:''}
+      ${c.resp?`<p style="color:#d9efe7">Responsável: <b>${esc(c.resp)}</b></p>${contatoResp(c.resp,c.hora,prox.iso,true)}`:''}
       <div class="bts" style="margin-top:10px"><button class="bt2" onclick="lembrar(${P.indexOf(prox)})">🔔 Avisar no meu celular</button></div></div>`);
-    if(dias<=1) h.unshift(`<div class="alerta amarelo"><span class="ic">🔔</span><div><b>${dias===0?'Hoje você está escalado(a)!':'Amanhã você está escalado(a)!'}</b>${dsemN(prox.iso)}, ${brc(prox.iso)} às ${esc(c.hora)}${c.ref?' (reforço)':''}. Chegue com antecedência e bem identificado(a).</div></div>`);
-  } else h.push(`<div class="card"><h3>🕊️ Seus compromissos</h3><p class="mut">${S.comp.length?'Nenhum compromisso a partir de hoje na escala publicada.':'Ainda não há escala publicada em que você apareça. Quando a Coordenação publicar, ela aparece aqui.'}</p></div>`);
-  const fn=faltasNovas();
-  fn.slice(0,3).forEach(f=>h.unshift(`<div class="alerta verm"><span class="ic">❗</span><div><b>Você levou falta</b>${f.tipo}${f.hora?' '+esc(f.hora):''} · ${br(f.iso)}.<div class="bts"><button class="bt1" onclick="justificar('${f.key}')">✍️ Enviar justificativa</button><button class="bt2" onclick="ciente('${f.key}')">Ciente</button></div></div></div>`));
+    if(dias<=1) at.push(`<div class="alerta amarelo"><span class="ic">🔔</span><div><b>${dias===0?'Hoje você está escalado(a)!':'Amanhã você está escalado(a)!'}</b>${dsemN(prox.iso)}, ${brc(prox.iso)} às ${esc(c.hora)}${c.ref?' (reforço)':''}. Chegue com antecedência e bem identificado(a).</div></div>`);
+  } else mn.push(`<div class="card"><h3>🕊️ Seus compromissos</h3><p class="mut">${S.comp.length?'Nenhum compromisso a partir de hoje na escala publicada.':'Ainda não há escala publicada em que você apareça. Quando a Coordenação publicar, ela aparece aqui.'}</p></div>`);
+  faltasNovas().slice(0,3).forEach(f=>at.push(`<div class="alerta verm"><span class="ic">❗</span><div><b>Você levou falta</b>${f.tipo}${f.hora?' '+esc(f.hora):''} · ${br(f.iso)}.<div class="bts"><button class="bt1" onclick="justificar('${f.key}')">✍️ Enviar justificativa</button><button class="bt2" onclick="ciente('${f.key}')">Ciente</button></div></div></div>`));
   const cx=caixinhaPend();
-  if(cx&&!cx.emDia) h.push(`<div class="alerta amarelo"><span class="ic">💰</span><div><b>Caixinha em aberto: ${brl(cx.devido-cx.cred)}</b>${cx.pend.length} ${cx.pend.length>1?'meses':'mês'} (${cx.pend.map(x=>x.nome.slice(0,3)).join(', ')}). <a href="#" onclick="irPara('caixa');return false" style="color:inherit;font-weight:800">Ver detalhes</a></div></div>`);
+  if(cx&&!cx.emDia) at.push(`<div class="alerta amarelo"><span class="ic">💰</span><div><b>Caixinha em aberto: ${brl(cx.devido-cx.cred)}</b>${cx.pend.length} ${cx.pend.length>1?'meses':'mês'} (${cx.pend.map(x=>x.nome.slice(0,3)).join(', ')}). <a href="#" onclick="irPara('caixa');return false" style="color:inherit;font-weight:800">Ver detalhes</a></div></div>`);
   const av=avisosNovos();
-  if(av.length) h.push(`<div class="alerta azul"><span class="ic">📣</span><div><b>${av.length} ${av.length>1?'avisos novos':'aviso novo'} da Coordenação</b>${esc(av[0].titulo||'')}. <a href="#" onclick="irPara('${av.some(a=>catDe(a)==='av')?'avisos':'normas'}');return false" style="color:inherit;font-weight:800">Ler</a></div></div>`);
+  if(av.length) at.push(`<div class="alerta azul"><span class="ic">📣</span><div><b>${av.length} ${av.length>1?'avisos novos':'aviso novo'} da Coordenação</b>${esc(av[0].titulo||'')}. <a href="#" onclick="irPara('${av.some(a=>catDe(a)==='av')?'avisos':'normas'}');return false" style="color:inherit;font-weight:800">Ler</a></div></div>`);
   const hojeA=S.aus.filter(a=>a.ate>=agora().iso).sort((a,b)=>a.de.localeCompare(b.de))[0];
-  if(hojeA) h.push(`<div class="alerta verde"><span class="ic">✅</span><div><b>Ausência avisada</b>${br(hojeA.de)}${hojeA.ate!==hojeA.de?' a '+br(hojeA.ate):''} — a Coordenação já sabe.</div></div>`);
-  alertasLembretes().forEach(x=>h.push(x));
-  const ea=alertaLit(); if(ea) h.push(ea);
-  h.push(cardLitHome());
-  h.push(`<div class="card"><h3>Atalhos</h3><div class="bts" style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt1" onclick="irPara('aus')">🙏 Avisar ausência</button><button class="bt2" onclick="irPara('cart')">🪪 Minha carteirinha</button><button class="bt2" onclick="irPara('missas')">⛪ Horários das missas</button></div></div>`);
-  $('p-inicio').innerHTML=h.join('');
+  if(hojeA) mn.push(`<div class="alerta verde"><span class="ic">✅</span><div><b>Ausência avisada</b>${br(hojeA.de)}${hojeA.ate!==hojeA.de?' a '+br(hojeA.ate):''} — a Coordenação já sabe.</div></div>`);
+  alertasLembretes().forEach(x=>mn.push(x));
+  $('p-inicio').innerHTML=(at.length?`<div class="sec">Atenção</div>${at.join('')}`:'')
+    +`<div class="sec">Meu ministério</div>${mn.join('')}`
+    +cardAnivHome()
+    +`<div class="sec">Liturgia</div>${alertaLit()}${cardLitHome()}`
+    +`<div class="sec">Atalhos</div><div class="card"><div class="bts" style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt1" onclick="irPara('aus')">🙏 Avisar ausência</button><button class="bt2" onclick="irPara('cart')">🪪 Minha carteirinha</button><button class="bt2" onclick="irPara('missas')">⛪ Horários das missas</button></div></div>`;
 }
 
 /* ================= ESCALAS ================= */
@@ -584,7 +661,7 @@ function cartaoComp(c,idx){
   return `<div class="card"><h3>${c.ref?'⭐ Reforço — '+esc(c.refLabel||''):(c.tipo==='Dominical'?'☀️ Escala Dominical':'📆 Escala Semanal'+(c.semLabel?' · '+esc(c.semLabel):''))}</h3>
     <p style="font-size:22px;font-weight:800;margin:2px 0">⏰ ${esc(c.hora)}</p>
     <div>${chips}</div>
-    ${c.resp?`<p class="mut" style="margin-top:8px">Responsável: <b>${esc(c.resp)}</b></p>`:''}
+    ${c.resp?`<p class="mut" style="margin-top:8px">Responsável: <b>${esc(c.resp)}</b></p>${contatoResp(c.resp,c.hora,null)}`:''}
     <details style="margin-top:8px"><summary style="font-weight:700;color:var(--v2)">Ver equipe (${c.equipe.length})</summary><p class="mut" style="margin-top:6px">${c.equipe.map(n=>n===S.m.nome?'<b>'+esc(n)+' (você)</b>':esc(n)).join(' · ')||'—'}</p></details>
     ${fut.length?`<div class="bts" style="margin-top:10px"><button class="bt2" onclick="lembrarComp(${idx})">🔔 Avisar no meu celular</button></div>`:''}</div>`;
 }
@@ -609,7 +686,7 @@ function blocoHorario(h){
   return `<div class="hor ${sou?'eu':''} ${hj?'hj':''}">
     <div class="hh">⏰ ${esc(h.hora)}${hj?' <span class="tag ref">HOJE</span>':''}${sou?' <span class="tag ok">Você está aqui</span>':''}</div>
     <div>${(h.dias||[]).map(d=>`<span class="chip">${esc(d)}</span>`).join('')}</div>
-    ${h.responsavel?`<p class="mut" style="margin-top:8px">Responsável: <b>${esc(h.responsavel)}</b></p>`:''}
+    ${h.responsavel?`<p class="mut" style="margin-top:8px">Responsável: <b>${esc(h.responsavel)}</b></p>${contatoResp(h.responsavel,h.hora,null)}`:''}
     <div>${ord.map(pill).join('')||'<span class="mut">Sem ministros nesta missa.</span>'}</div>
     ${Object.keys(grupos).map(l=>`<div class="refbox"><b>⭐ Reforço — ${esc(l)}</b>${grupos[l].map(pill).join('')}</div>`).join('')}
   </div>`;
@@ -653,17 +730,19 @@ function rAgenda(){
   if(S.agSel){ const iso=S.agSel, meus=ocorrencias().filter(o=>o.iso===iso), evs=eventosDoDia(iso), dw=dIso(iso).getDay();
     const missas=dw===0?MISSAS_DOM:MISSAS_SEM;
     det=`<div class="card"><h3>${dsemN(iso)}, ${br(iso)}</h3>
-     ${meus.length?meus.map(o=>`<div class="alerta ${o.c.ref?'amarelo':'verde'}" style="margin:0 0 8px"><span class="ic">${o.c.ref?'⭐':'✅'}</span><div><b>Você está escalado(a) · ${esc(o.c.hora)}</b>${o.c.ref?esc(o.c.refLabel||'Reforço'):'Escala '+o.c.tipo}${o.c.resp?' · Resp.: '+esc(o.c.resp):''}</div></div>`).join(''):'<p class="mut">Você não está escalado(a) neste dia.</p>'}
+     ${(meus.length||evs.length)?'<div class="sec2" style="margin-top:8px">Meus compromissos</div>':''}
+     ${meus.length?meus.map(o=>`<div class="alerta ${o.c.ref?'amarelo':'verde'}" style="margin:0 0 8px"><span class="ic">${o.c.ref?'⭐':'✅'}</span><div><b>${o.c.ref?'Você está de reforço':'Você está escalado(a)'} · ${esc(o.c.hora)}</b>${o.c.ref?esc(o.c.refLabel||'Reforço'):'Escala '+o.c.tipo}${o.c.resp?`<div style="margin-top:6px">Responsável: <strong>${esc(o.c.resp)}</strong></div>${contatoResp(o.c.resp,o.c.hora,iso)}`:''}</div></div>`).join(''):(evs.length?'':'<p class="mut">Você não está escalado(a) neste dia.</p>')}
      ${evs.map(e=>`<div class="alerta azul" style="margin:0 0 8px"><span class="ic">🎉</span><div><b>${esc(e.nome||'Evento')}${e.hora?' · '+esc(e.hora):''}</b>${esc(e.local||'')}${e.descricao?'<br>'+esc(e.descricao):''}${(e.escala||[]).includes(S.m.nome)?'<br><b>Você está escalado(a) neste evento.</b>':''}</div></div>`).join('')}
-     ${litDiaBloco(iso)}${notasDiaBloco(iso)}
+     <div class="sec2">Liturgia do dia</div>${litDiaBloco(iso)}${notasDiaBloco(iso)}
      <p class="mut"><b>Missas do dia:</b> ${missas.map(x=>x.replace('h','')).join(' · ')}</p></div>`; }
   const evMes=S.eventos.filter(e=>e.data&&e.data.startsWith(`${a}-${pad(m+1)}`)).sort((x,y)=>x.data.localeCompare(y.data));
   $('p-agenda').innerHTML=`<h2>📅 Programação</h2>
    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><button class="bt2" id="ag-ant">‹</button><b style="font-size:19px">${MES_NOME[m]} ${a}</b><button class="bt2" id="ag-prox">›</button></div>
    <div class="cal">${cel}</div>
-   <div class="leg"><span><i class="p-esc"></i>Minha escala</span><span><i class="p-ref"></i>Reforço</span><span><i class="p-ev"></i>Evento</span><span><i class="p-lit"></i>Liturgia</span><span><i class="p-nota"></i>Meu lembrete</span></div></div>
+   <div class="leg"><span><i class="p-esc"></i>Minha escala</span><span><i class="p-ref"></i>Reforço</span><span><i class="p-ev"></i>Evento</span><span><i class="p-nota"></i>Meu lembrete</span><span><i class="p-lit"></i>Data litúrgica</span></div>
+   <button class="bt2" style="margin-top:4px" onclick="abrirLit('cal')">⛪ Ver calendário litúrgico completo</button></div>
    ${det||'<p class="mut" style="text-align:center">Toque em um dia para ver os detalhes.</p>'}
-   ${evMes.length?`<div class="card"><h3>🎉 Eventos de ${MES_NOME[m]}</h3>${evMes.map(e=>`<div class="lin"><span><b>${brc(e.data)}</b> · ${esc(e.nome||'Evento')}</span><span class="mut">${esc(e.hora||'')}</span></div>`).join('')}</div>`:''}${cardLembretes()}${cardLitMes(a,m)}`;
+   ${evMes.length?`<div class="card"><h3>🎉 Eventos de ${MES_NOME[m]}</h3>${evMes.map(e=>`<div class="lin"><span><b>${brc(e.data)}</b> · ${esc(e.nome||'Evento')}</span><span class="mut">${esc(e.hora||'')}</span></div>`).join('')}</div>`:''}${cardLembretes()}`;
   $('ag-ant').onclick=()=>{S.agMes=m===0?{a:a-1,m:11}:{a,m:m-1};S.agSel=null;rAgenda();};
   $('ag-prox').onclick=()=>{S.agMes=m===11?{a:a+1,m:0}:{a,m:m+1};S.agSel=null;rAgenda();};
   $('p-agenda').querySelectorAll('.cal .d[data-i]').forEach(d=>d.onclick=()=>{S.agSel=d.dataset.i;rAgenda();});
@@ -682,11 +761,12 @@ function cardNota(n){
 }
 function notasDiaBloco(iso){
   const L=lerNotas().filter(n=>n.data===iso).sort((a,b)=>(a.hora||'').localeCompare(b.hora||''));
-  return `<div class="semt" style="margin:10px 0 6px;font-size:16px">🗒️ Meus lembretes neste dia</div>${L.map(cardNota).join('')||'<p class="mut" style="margin:0 0 8px">Nenhum lembrete.</p>'}<button class="bt1" style="margin:4px 0 10px" onclick="abreNota('','${iso}')">➕ Adicionar lembrete neste dia</button>`;
+  return `<div class="sec2">Meus lembretes</div>${L.map(cardNota).join('')||'<p class="mut" style="margin:0 0 8px">Nenhum lembrete.</p>'}<button class="bt1" style="margin:4px 0 10px" onclick="abreNota('','${iso}')">➕ Adicionar lembrete neste dia</button>`;
 }
 function litDiaBloco(iso){
   const dn=dnDe(iso), I=infoDia(dn), sa=santoDe(dn), ev=eventosNoDia(dn);
-  return `<div class="litdia ${I.cor}"><b>⛪ ${esc(I.titulo)}</b><div>${pcor(I.cor)} <small>${esc(I.tempoTxt)}</small></div>${sa?`<small>🕊️ ${esc(sa[0])}</small>`:''}</div>`+
+  const igual=ev.some(e=>e.n===I.titulo);
+  return `<div class="litdia ${I.cor}">${igual?'':`<b>⛪ ${esc(I.titulo)}</b>`}<div>${pcor(I.cor)} <small>${esc(I.tempoTxt)}</small></div>${sa?`<small>🕊️ ${esc(sa[0])}</small>`:''}</div>`+
     ev.map(e=>`<div class="alerta ${e.local||e.p>=3?'amarelo':'azul'}" style="margin:0 0 8px"><span class="ic">${e.ico}</span><div><b>${esc(e.n)}</b>${esc(e.d)}</div></div>`).join('');
 }
 function cardLembretes(){
@@ -694,10 +774,6 @@ function cardLembretes(){
   const prox=L.filter(n=>!n.feito&&n.data>=hj).sort(ord).slice(0,6), atras=L.filter(n=>!n.feito&&n.data<hj).sort(ord).slice(-3);
   return `<div class="card"><h3>🗒️ Meus lembretes</h3>${atras.length?`<p class="mut" style="margin:0 0 6px"><b>Ainda não marcados como feitos:</b></p>${atras.map(cardNota).join('')}`:''}${prox.map(cardNota).join('')||(atras.length?'':'<p class="mut">Nenhum lembrete. Anote aqui visitas a enfermos, reuniões e o que não pode esquecer.</p>')}
    <button class="bt1" onclick="abreNota('')">➕ Novo lembrete</button><p class="mut" style="margin:10px 0 0">Ficam salvos neste aparelho e aparecem na tela Início perto da data.</p></div>`;
-}
-function cardLitMes(a,m){
-  const L=eventosAno(a).filter(e=>isoDN(e.dn).startsWith(`${a}-${pad(m+1)}`)).sort((x,y)=>x.dn-y.dn);
-  return L.length?`<div class="card"><h3>⛪ Momentos litúrgicos de ${MES_NOME[m]}</h3>${L.map(e=>`<div class="lin"><span><b>${brc(isoDN(e.dn))}</b> · ${e.ico} ${esc(e.n)}</span><span class="mut">${dsem(isoDN(e.dn))}</span></div>`).join('')}<p class="mut" style="margin:8px 0 0">Calculados automaticamente. Toque no dia para ver os detalhes.</p></div>`:'';
 }
 window.abreNota=function(id,iso){
   const L=lerNotas(), n=id?L.find(x=>x.id===id):null; if(id&&!n) return;
@@ -783,6 +859,8 @@ function rMais(){
    <div class="sec">Coordenação</div>
    <button class="menu" onclick="irPara('avisos')"><span class="e">📣</span><span>Avisos da Coordenação<small>Comunicados, adorações e reuniões</small></span>${n1?`<span class="pt">${n1}</span>`:''}</button>
    <button class="menu" onclick="irPara('missas')"><span class="e">⛪</span><span>Horários das missas<small>Domingos e dias de semana</small></span></button>
+   <div class="sec">Comunidade</div>
+   <button class="menu" onclick="irPara('aniv')"><span class="e">🎂</span><span>Aniversariantes<small>Do dia, dos próximos dias e do mês</small></span></button>
    <div class="sec">Meu ministério</div>
    <button class="menu" onclick="irPara('caixa')"><span class="e">💰</span><span>Minha caixinha<small>${cx?(cx.emDia?'Você está em dia ✓':'Há meses em aberto'):'Carregando…'}</small></span>${cx&&!cx.emDia?'<span class="pt">!</span>':''}</button>
    <button class="menu" onclick="irPara('faltas')"><span class="e">📝</span><span>Minhas faltas<small>Faltas e justificativas</small></span>${n2?`<span class="pt">${n2}</span>`:''}</button>
@@ -794,7 +872,7 @@ function rMais(){
   mostraInstalar();
 }
 window.instalarApp=instalar;
-window.sair=function(){ if(confirm('Sair deste aparelho? Você poderá entrar de novo com seu WhatsApp.')){ ls.d('eumin_id'); location.href=location.pathname; } };
+window.sair=function(){ if(confirm('Sair deste aparelho? Você poderá entrar de novo com seu WhatsApp.')){ ls.d('eumin_id'); ls.d('eumin_dir'); location.href=location.pathname; } };
 
 /* ================= AVISOS ================= */
 function cardAviso(a){ return `<div class="card" ${a.fixado?'style="border:2px solid var(--ouro)"':''}><h3>${a.fixado?'📌 ':''}${esc(a.titulo||'Aviso')}</h3>${a.data?`<p class="mut">${br(String(a.data).slice(0,10))}${a.cat==='norma'?' · Norma':a.cat==='recado'?' · Recado':''}</p>`:''}<p style="white-space:pre-wrap">${esc(a.texto||'')}</p></div>`; }
@@ -1035,19 +1113,20 @@ function cardEvento(e,hj){
   return `<details class="ev ${e.cor}${e.local?' loc':''}"><summary><span class="ei">${e.ico}</span><span class="en"><b>${esc(e.n)}</b><small>${dsemN(iso)}, ${br(iso)}</small></span><span class="ed">${faltamCurto(e.dn,hj)}</span></summary><p>${esc(e.d)}</p></details>`;
 }
 /* --- Início: aviso automático + cartão "Hoje na liturgia" --- */
+function eventoAviso(){ const hj=dnDe(hojeISO()); return proximosEventos(hj,12).find(x=>x.dn-hj<=janelaEv(x))||null; }
 function alertaLit(){
-  const hj=dnDe(hojeISO()), e=proximosEventos(hj,12).find(x=>x.dn-hj<=janelaEv(x));
+  const hj=dnDe(hojeISO()), e=eventoAviso();
   if(!e) return '';
   return `<div class="alerta ${e.local||e.p>=3?'amarelo':'azul'}"><span class="ic">${e.ico}</span><div><b>${esc(e.n)}</b>${faltam(e.dn,hj)}. <a href="#" onclick="abrirLit('cal');return false" style="color:inherit;font-weight:700">Ver calendário</a></div></div>`;
 }
 function cardLitHome(){
-  const hj=dnDe(hojeISO()), I=infoDia(hj), sa=santoDe(hj), P=proximosEventos(hj,4);
-  const lista=P.filter(e=>e.dn>hj||true).slice(0,3).map(e=>`<div class="lin"><span>${e.ico} ${esc(e.n)}</span><b>${faltamCurto(e.dn,hj)}</b></div>`).join('');
+  const hj=dnDe(hojeISO()), I=infoDia(hj), sa=santoDe(hj), ex=eventoAviso(), P=proximosEventos(hj,5).filter(e=>!ex||e.id!==ex.id||e.dn!==ex.dn);
+  const lista=P.slice(0,3).map(e=>`<div class="lin"><span>${e.ico} ${esc(e.n)}</span><b>${faltamCurto(e.dn,hj)}</b></div>`).join('');
   return `<div class="card"><h3>⛪ Hoje na liturgia</h3>
     <p style="font-size:19px;font-weight:800;margin:2px 0 6px">${esc(I.titulo)}</p>
     <p style="margin:0 0 6px">${pcor(I.cor)} <span class="mut">${esc(I.tempoTxt)}</span></p>
     ${sa?`<p style="margin:0 0 4px">🕊️ <b>${esc(sa[0])}</b></p>`:''}
-    <div class="semt" style="margin:12px 0 2px;font-size:16px">Próximos momentos</div>${lista}
+    ${lista?`<div class="semt" style="margin:12px 0 2px;font-size:16px">Próximos momentos</div>${lista}`:''}
     <div class="bts" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="bt1" onclick="abrirLit('hoje')">📖 Liturgia de hoje</button><button class="bt2" onclick="abrirLit('cal')">📅 Calendário litúrgico</button></div></div>`;
 }
 function cardAgendaLit(){ // topo da página de Avisos (automático)
@@ -1286,6 +1365,7 @@ window.fechaModal=()=>{$('modal').innerHTML='';};
 
 /* ================= ARRANQUE ================= */
 if(ID0){
+  const d0=lerDir(); if(d0) S.dir=d0.l;
   const c=lerCache(ID0);
   if(c){ Object.assign(S,{m:c.m,comp:c.comp||[],fin:c.fin||[],eventos:c.eventos||[],avisos:c.avisos||[],caix:c.caix,faltas:c.faltas||[],aus:c.aus||[],pronto:true,agMes:{a:new Date().getFullYear(),m:new Date().getMonth()}}); abreApp(); renderTudo(); }
   bootOk=entraPorId(ID0);   // já começa a buscar durante a animação de abertura
