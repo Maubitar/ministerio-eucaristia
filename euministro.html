@@ -225,6 +225,13 @@ details.cat summary{padding:14px;font-weight:800;font-size:17.5px;cursor:pointer
 details.cat .it{padding:9px 14px 11px;border-top:1px solid #edf3f0}details.cat .it b{font-size:17px}details.cat .it p{margin:3px 0 0;color:#33443e}
 .mtag{display:inline-block;margin-left:8px;background:var(--v2);color:#fff;border-radius:10px;padding:1px 9px;font-size:12.5px;font-weight:800;vertical-align:2px}
 .sec{font-size:13px;letter-spacing:1.6px;text-transform:uppercase;color:var(--mut);font-weight:800;margin:16px 4px 8px}
+.p-lit{background:#c9a227}.p-nota{background:#8a4fd6}
+.litdia{border-left:8px solid #b9c4bf;background:#f6faf8;border-radius:12px;padding:9px 12px;margin:0 0 10px}.litdia.verde{border-left-color:#1f8a4c}.litdia.roxo{border-left-color:#6b3fa0}.litdia.vermelho{border-left-color:#b3261e}.litdia.rosa{border-left-color:#e58fb0}
+.litdia b{display:block;font-size:17px;margin-bottom:4px}.litdia small{color:var(--mut);font-size:14.5px;display:block;margin-top:3px}
+.nota-i{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#f7f2ff;border:1px solid #d9c8f3;border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.nota-i.feito{background:#f1f5f3;border-color:#dbe5e0;opacity:.75}.nota-i .nt{min-width:0}.nota-i b{display:block;font-size:17px}.nota-i small{color:var(--mut);font-size:14.5px}.nota-i p{margin:3px 0 0;font-size:15.5px}
+.nota-i .bt2{flex:0 0 auto;padding:9px 12px;font-size:15px}
+.chip.q{cursor:pointer;margin:0 6px 6px 0}
 </style>
 </head>
 <body>
@@ -337,7 +344,7 @@ async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`$
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.4.0';
+const VERSAO='1.5.0';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -563,6 +570,7 @@ function rInicio(){
   if(av.length) h.push(`<div class="alerta azul"><span class="ic">📣</span><div><b>${av.length} ${av.length>1?'avisos novos':'aviso novo'} da Coordenação</b>${esc(av[0].titulo||'')}. <a href="#" onclick="irPara('${av.some(a=>catDe(a)==='av')?'avisos':'normas'}');return false" style="color:inherit;font-weight:800">Ler</a></div></div>`);
   const hojeA=S.aus.filter(a=>a.ate>=agora().iso).sort((a,b)=>a.de.localeCompare(b.de))[0];
   if(hojeA) h.push(`<div class="alerta verde"><span class="ic">✅</span><div><b>Ausência avisada</b>${br(hojeA.de)}${hojeA.ate!==hojeA.de?' a '+br(hojeA.ate):''} — a Coordenação já sabe.</div></div>`);
+  alertasLembretes().forEach(x=>h.push(x));
   const ea=alertaLit(); if(ea) h.push(ea);
   h.push(cardLitHome());
   h.push(`<div class="card"><h3>Atalhos</h3><div class="bts" style="display:flex;gap:8px;flex-wrap:wrap"><button class="bt1" onclick="irPara('aus')">🙏 Avisar ausência</button><button class="bt2" onclick="irPara('cart')">🪪 Minha carteirinha</button><button class="bt2" onclick="irPara('missas')">⛪ Horários das missas</button></div></div>`);
@@ -638,25 +646,101 @@ function eventosDoDia(iso){ return S.eventos.filter(e=>e.data===iso); }
 function rAgenda(){
   const {a,m}=S.agMes, prim=new Date(a,m,1), n=new Date(a,m+1,0).getDate(), hoje=hojeISO();
   const marca={}; ocorrencias().forEach(o=>{(marca[o.iso]=marca[o.iso]||{})[o.c.ref?'ref':'esc']=1;}); S.eventos.forEach(e=>{(marca[e.data]=marca[e.data]||{}).ev=1;});
+  eventosAno(a).forEach(e=>{(marca[isoDN(e.dn)]=marca[isoDN(e.dn)]||{}).lit=1;}); lerNotas().forEach(n=>{(marca[n.data]=marca[n.data]||{}).nota=1;});
   let cel=DIA3.map(d=>`<div class="dw">${d.slice(0,3)}</div>`).join(''); for(let i=0;i<prim.getDay();i++) cel+='<div class="d off"></div>';
-  for(let d=1;d<=n;d++){ const iso=`${a}-${pad(m+1)}-${pad(d)}`, mk=marca[iso]||{}; cel+=`<div class="d ${iso===hoje?'hoje':''} ${S.agSel===iso?'sel':''}" data-i="${iso}">${d}<div class="pts">${mk.esc?'<i class="p-esc"></i>':''}${mk.ref?'<i class="p-ref"></i>':''}${mk.ev?'<i class="p-ev"></i>':''}</div></div>`; }
+  for(let d=1;d<=n;d++){ const iso=`${a}-${pad(m+1)}-${pad(d)}`, mk=marca[iso]||{}; cel+=`<div class="d ${iso===hoje?'hoje':''} ${S.agSel===iso?'sel':''}" data-i="${iso}">${d}<div class="pts">${mk.esc?'<i class="p-esc"></i>':''}${mk.ref?'<i class="p-ref"></i>':''}${mk.ev?'<i class="p-ev"></i>':''}${mk.lit?'<i class="p-lit"></i>':''}${mk.nota?'<i class="p-nota"></i>':''}</div></div>`; }
   let det='';
   if(S.agSel){ const iso=S.agSel, meus=ocorrencias().filter(o=>o.iso===iso), evs=eventosDoDia(iso), dw=dIso(iso).getDay();
     const missas=dw===0?MISSAS_DOM:MISSAS_SEM;
     det=`<div class="card"><h3>${dsemN(iso)}, ${br(iso)}</h3>
      ${meus.length?meus.map(o=>`<div class="alerta ${o.c.ref?'amarelo':'verde'}" style="margin:0 0 8px"><span class="ic">${o.c.ref?'⭐':'✅'}</span><div><b>Você está escalado(a) · ${esc(o.c.hora)}</b>${o.c.ref?esc(o.c.refLabel||'Reforço'):'Escala '+o.c.tipo}${o.c.resp?' · Resp.: '+esc(o.c.resp):''}</div></div>`).join(''):'<p class="mut">Você não está escalado(a) neste dia.</p>'}
      ${evs.map(e=>`<div class="alerta azul" style="margin:0 0 8px"><span class="ic">🎉</span><div><b>${esc(e.nome||'Evento')}${e.hora?' · '+esc(e.hora):''}</b>${esc(e.local||'')}${e.descricao?'<br>'+esc(e.descricao):''}${(e.escala||[]).includes(S.m.nome)?'<br><b>Você está escalado(a) neste evento.</b>':''}</div></div>`).join('')}
+     ${litDiaBloco(iso)}${notasDiaBloco(iso)}
      <p class="mut"><b>Missas do dia:</b> ${missas.map(x=>x.replace('h','')).join(' · ')}</p></div>`; }
   const evMes=S.eventos.filter(e=>e.data&&e.data.startsWith(`${a}-${pad(m+1)}`)).sort((x,y)=>x.data.localeCompare(y.data));
   $('p-agenda').innerHTML=`<h2>📅 Programação</h2>
    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><button class="bt2" id="ag-ant">‹</button><b style="font-size:19px">${MES_NOME[m]} ${a}</b><button class="bt2" id="ag-prox">›</button></div>
    <div class="cal">${cel}</div>
-   <div class="leg"><span><i class="p-esc"></i>Minha escala</span><span><i class="p-ref"></i>Reforço</span><span><i class="p-ev"></i>Evento</span></div></div>
+   <div class="leg"><span><i class="p-esc"></i>Minha escala</span><span><i class="p-ref"></i>Reforço</span><span><i class="p-ev"></i>Evento</span><span><i class="p-lit"></i>Liturgia</span><span><i class="p-nota"></i>Meu lembrete</span></div></div>
    ${det||'<p class="mut" style="text-align:center">Toque em um dia para ver os detalhes.</p>'}
-   ${evMes.length?`<div class="card"><h3>🎉 Eventos de ${MES_NOME[m]}</h3>${evMes.map(e=>`<div class="lin"><span><b>${brc(e.data)}</b> · ${esc(e.nome||'Evento')}</span><span class="mut">${esc(e.hora||'')}</span></div>`).join('')}</div>`:''}`;
+   ${evMes.length?`<div class="card"><h3>🎉 Eventos de ${MES_NOME[m]}</h3>${evMes.map(e=>`<div class="lin"><span><b>${brc(e.data)}</b> · ${esc(e.nome||'Evento')}</span><span class="mut">${esc(e.hora||'')}</span></div>`).join('')}</div>`:''}${cardLembretes()}${cardLitMes(a,m)}`;
   $('ag-ant').onclick=()=>{S.agMes=m===0?{a:a-1,m:11}:{a,m:m-1};S.agSel=null;rAgenda();};
   $('ag-prox').onclick=()=>{S.agMes=m===11?{a:a+1,m:0}:{a,m:m+1};S.agSel=null;rAgenda();};
   $('p-agenda').querySelectorAll('.cal .d[data-i]').forEach(d=>d.onclick=()=>{S.agSel=d.dataset.i;rAgenda();});
+}
+
+/* ================= LEMBRETES PESSOAIS (visitas a enfermos, reuniões…) =================
+   Ficam salvos neste aparelho (memória do celular), separados por ministro. Aparecem na Agenda e, perto da data, na tela Início. */
+const notasK=()=>'eumin_notas_'+(S.m?S.m.id:'');
+function lerNotas(){ try{ const L=JSON.parse(ls.g(notasK())||'[]'); return Array.isArray(L)?L:[]; }catch(e){ return []; } }
+function gravaNotas(L){ ls.s(notasK(),JSON.stringify(L)); }
+const AVISO_OP=[[0,'No próprio dia'],[1,'1 dia antes'],[2,'2 dias antes'],[7,'1 semana antes']];
+const quandoDN=(dn,hj)=>dn<hj?'já passou':faltamCurto(dn,hj);
+function cardNota(n){
+  const hj=dnDe(hojeISO());
+  return `<div class="nota-i ${n.feito?'feito':''}"><div class="nt"><b>${esc(n.titulo)}</b><small>${dsem(n.data)} ${brc(n.data)}${n.hora?' · '+esc(n.hora):''} · ${n.feito?'✓ feito':quandoDN(dnDe(n.data),hj)}</small>${n.obs?`<p>${esc(n.obs)}</p>`:''}</div><button class="bt2" onclick="abreNota('${n.id}')">✏️ Editar</button></div>`;
+}
+function notasDiaBloco(iso){
+  const L=lerNotas().filter(n=>n.data===iso).sort((a,b)=>(a.hora||'').localeCompare(b.hora||''));
+  return `<div class="semt" style="margin:10px 0 6px;font-size:16px">🗒️ Meus lembretes neste dia</div>${L.map(cardNota).join('')||'<p class="mut" style="margin:0 0 8px">Nenhum lembrete.</p>'}<button class="bt1" style="margin:4px 0 10px" onclick="abreNota('','${iso}')">➕ Adicionar lembrete neste dia</button>`;
+}
+function litDiaBloco(iso){
+  const dn=dnDe(iso), I=infoDia(dn), sa=santoDe(dn), ev=eventosNoDia(dn);
+  return `<div class="litdia ${I.cor}"><b>⛪ ${esc(I.titulo)}</b><div>${pcor(I.cor)} <small>${esc(I.tempoTxt)}</small></div>${sa?`<small>🕊️ ${esc(sa[0])}</small>`:''}</div>`+
+    ev.map(e=>`<div class="alerta ${e.local||e.p>=3?'amarelo':'azul'}" style="margin:0 0 8px"><span class="ic">${e.ico}</span><div><b>${esc(e.n)}</b>${esc(e.d)}</div></div>`).join('');
+}
+function cardLembretes(){
+  const L=lerNotas(), hj=hojeISO(), ord=(a,b)=>a.data.localeCompare(b.data)||(a.hora||'').localeCompare(b.hora||'');
+  const prox=L.filter(n=>!n.feito&&n.data>=hj).sort(ord).slice(0,6), atras=L.filter(n=>!n.feito&&n.data<hj).sort(ord).slice(-3);
+  return `<div class="card"><h3>🗒️ Meus lembretes</h3>${atras.length?`<p class="mut" style="margin:0 0 6px"><b>Ainda não marcados como feitos:</b></p>${atras.map(cardNota).join('')}`:''}${prox.map(cardNota).join('')||(atras.length?'':'<p class="mut">Nenhum lembrete. Anote aqui visitas a enfermos, reuniões e o que não pode esquecer.</p>')}
+   <button class="bt1" onclick="abreNota('')">➕ Novo lembrete</button><p class="mut" style="margin:10px 0 0">Ficam salvos neste aparelho e aparecem na tela Início perto da data.</p></div>`;
+}
+function cardLitMes(a,m){
+  const L=eventosAno(a).filter(e=>isoDN(e.dn).startsWith(`${a}-${pad(m+1)}`)).sort((x,y)=>x.dn-y.dn);
+  return L.length?`<div class="card"><h3>⛪ Momentos litúrgicos de ${MES_NOME[m]}</h3>${L.map(e=>`<div class="lin"><span><b>${brc(isoDN(e.dn))}</b> · ${e.ico} ${esc(e.n)}</span><span class="mut">${dsem(isoDN(e.dn))}</span></div>`).join('')}<p class="mut" style="margin:8px 0 0">Calculados automaticamente. Toque no dia para ver os detalhes.</p></div>`:'';
+}
+window.abreNota=function(id,iso){
+  const L=lerNotas(), n=id?L.find(x=>x.id===id):null; if(id&&!n) return;
+  const v=n||{data:iso||S.agSel||hojeISO(),hora:'',titulo:'',obs:'',aviso:1};
+  abreModal(`<h3>${n?'✏️ Editar lembrete':'🗒️ Novo lembrete'}</h3>
+   <div>${['Visita ao enfermo','Reunião','Adoração','Outro'].map(t=>`<button type="button" class="chip q" data-t="${t}" style="border:none">${t}</button>`).join('')}</div>
+   <label class="l">O que é?</label><input class="f" id="nt-tit" maxlength="80" placeholder="Ex.: Visita ao enfermo, Sra. Maria" value="${esc(v.titulo)}">
+   <label class="l">Dia</label><input class="f" id="nt-data" type="date" value="${esc(v.data)}">
+   <label class="l">Hora (se tiver)</label><input class="f" id="nt-hora" type="time" value="${esc(v.hora)}">
+   <label class="l">Anotação</label><textarea class="f" id="nt-obs" rows="3" placeholder="Endereço, telefone, cuidados…">${esc(v.obs)}</textarea>
+   <label class="l">Me avisar aqui no app</label><select class="f" id="nt-av">${AVISO_OP.map(([d,t])=>`<option value="${d}" ${+v.aviso===d?'selected':''}>${t}</option>`).join('')}</select>
+   <button class="bt1 g" style="margin-top:14px" id="nt-ok">Gravar</button>
+   ${n?`<button class="bt2 g" style="margin-top:8px" id="nt-ics">🔔 Avisar no meu celular</button><button class="bt2 g" style="margin-top:8px" id="nt-feito">${n.feito?'↩️ Reabrir':'✅ Marcar como feito'}</button><button class="bt2 g" style="margin-top:8px;color:#a32d2d;border-color:#a32d2d" id="nt-del">🗑️ Apagar</button>`:''}
+   <button class="bt2 g" style="margin-top:8px" onclick="fechaModal()">Cancelar</button>`);
+  document.querySelectorAll('#modal .chip.q').forEach(b=>b.onclick=()=>{ $('nt-tit').value=b.dataset.t==='Outro'?'':b.dataset.t; $('nt-tit').focus(); });
+  const fim=msg=>{ fechaModal(); if(msg) toast(msg); renderPag(S.pag||'inicio'); atualizaSelos(); };
+  $('nt-ok').onclick=()=>{
+    const t=$('nt-tit').value.trim(), d=$('nt-data').value;
+    if(!t){ toast('Escreva o que é o lembrete.'); return; } if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ toast('Escolha o dia.'); return; }
+    const nn={id:n?n.id:'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),data:d,hora:$('nt-hora').value||'',titulo:t,obs:$('nt-obs').value.trim(),aviso:+$('nt-av').value,feito:n?!!n.feito:false};
+    const nl=n?L.map(x=>x.id===n.id?nn:x):[...L,nn]; gravaNotas(nl); S.agSel=d; fim('✓ Lembrete gravado');
+  };
+  if(n){
+    $('nt-del').onclick=()=>{ if(confirm('Apagar este lembrete?')){ gravaNotas(L.filter(x=>x.id!==n.id)); fim('Lembrete apagado'); } };
+    $('nt-feito').onclick=()=>{ gravaNotas(L.map(x=>x.id===n.id?{...x,feito:!x.feito}:x)); fim(n.feito?'Lembrete reaberto':'✓ Marcado como feito'); };
+    $('nt-ics').onclick=()=>icsNota(n);
+  }
+};
+window.marcaNota=function(id){ gravaNotas(lerNotas().map(x=>x.id===id?{...x,feito:true}:x)); toast('✓ Marcado como feito'); renderPag(S.pag||'inicio'); };
+function icsNota(n){
+  const z=d=>d.replace(/-/g,''), q=t=>String(t||'').replace(/\\/g,'\\\\').replace(/[;,]/g,m=>'\\'+m).replace(/\r?\n/g,'\\n');
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'; let dt,alarm;
+  if(/^\d{2}:\d{2}$/.test(n.hora||'')){ const [hh,mm]=n.hora.split(':').map(Number), f=Math.min(hh*60+mm+60,1439); dt=[`DTSTART:${z(n.data)}T${pad(hh)}${pad(mm)}00`,`DTEND:${z(n.data)}T${pad(Math.floor(f/60))}${pad(f%60)}00`]; alarm='-PT60M'; }
+  else { dt=[`DTSTART;VALUE=DATE:${z(n.data)}`,`DTEND;VALUE=DATE:${z(isoDN(dnDe(n.data)+1))}`]; alarm='PT9H'; }
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//EuMinistro//MESCE//PT','CALSCALE:GREGORIAN','BEGIN:VEVENT',`UID:eumin-nota-${n.id}@mesce`,`DTSTAMP:${stamp}`,...dt,`SUMMARY:${q(n.titulo)}`,`DESCRIPTION:${q(n.obs||'Lembrete do EuMinistro')}`,'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${q(n.titulo)}`,`TRIGGER:${alarm}`,'END:VALARM','END:VEVENT','END:VCALENDAR'];
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([L.join('\r\n')],{type:'text/calendar'})); a.download='lembrete-mesce.ics'; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
+  toast('Abra o arquivo para colocar no calendário do celular',3600);
+}
+function alertasLembretes(){ // Início: lembretes dentro da janela de aviso (e os dos últimos 7 dias ainda não feitos)
+  const hj=dnDe(hojeISO());
+  return lerNotas().filter(n=>{ if(n.feito) return false; const d=dnDe(n.data); return (d>=hj&&d-hj<=(+n.aviso||0))||(d<hj&&hj-d<=7); }).sort((a,b)=>a.data.localeCompare(b.data)).map(n=>{
+    const d=dnDe(n.data), atras=d<hj;
+    return `<div class="alerta amarelo"><span class="ic">🗒️</span><div><b>${esc(n.titulo)}</b>${dsemN(n.data)}, ${brc(n.data)}${n.hora?' às '+esc(n.hora):''} · ${atras?'passou, ainda não marcado como feito':faltam(d,hj)}.${n.obs?'<br>'+esc(n.obs):''}<div class="bts" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="bt1" onclick="marcaNota('${n.id}')">✅ Feito</button><button class="bt2" onclick="abreNota('${n.id}')">Ver ou editar</button></div></div></div>`; });
 }
 
 /* ================= CARTEIRINHA ================= */
