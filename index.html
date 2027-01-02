@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.68.0';
+const APP_VERSAO = '21.70.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -5807,7 +5807,9 @@ function _ministrosComReforco(normaisOrdenados, responsavel, refsPorLabel){
   const todos = [...normaisOrdenados, ...[...mapa.keys()].filter(n=>!normaisSet.has(n)).sort((a,b)=>a.localeCompare(b,'pt-BR'))];
   return _organizarReforcosHorario(todos.flatMap(nome=>{
     const labels = mapa.get(nome)||[];
-    if(!labels.length || normaisSet.has(nome)) return [{ nome, isResp: nome===responsavel, isReforco: labels.length>0, isSoReforco:false, reforcoLabel: labels.join(' + ') }];
+    if(!labels.length) return [{ nome, isResp: nome===responsavel, isReforco:false, isSoReforco:false, reforcoLabel:'' }];
+    if(normaisSet.has(nome)) return [{ nome, isResp: nome===responsavel, isReforco:false, isSoReforco:false, reforcoLabel:'' },
+      ...labels.map(lb=>({ nome, isResp:false, isReforco:true, isSoReforco:true, reforcoLabel: lb }))];
     return labels.map(lb=>({ nome, isResp:false, isReforco:true, isSoReforco:true, reforcoLabel: lb }));
   }));
 }
@@ -6890,7 +6892,7 @@ function renderReforcoNoQuadrante(hora, refArray){
       <div style="position:relative">
         <input type="text" id="${inpId}" placeholder="⭐ + Adicionar reforço (${refInfo.label})..."
           autocomplete="off"
-          oninput="acReforcoQuad(this,'${acId}','${key}','${refInfo.id}','${_semQ}')"
+          oninput="acReforcoQuad(this,'${acId}','${key}','${refInfo.id}','${_semQ}','${hora}')"
           style="width:100%;padding:6px 10px;border:1px dashed #f0c000;border-radius:6px;font-size:12px;margin:0 0 6px;background:#fffdf0">
         <div id="${acId}" style="display:none;position:absolute;top:100%;left:0;right:0;background:white;border:1px solid #ddd;border-radius:8px;z-index:50;max-height:200px;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,.12);margin-top:2px"></div>
       </div>`;
@@ -6899,7 +6901,7 @@ function renderReforcoNoQuadrante(hora, refArray){
   return `<div style="margin-top:6px">${blocos}</div>`;
 }
 
-window.acReforcoQuad = function(inp, acId, key, tipoRef, semQ){
+window.acReforcoQuad = function(inp, acId, key, tipoRef, semQ, hora){
   const v = normalizarBusca(inp.value);
   const ac = document.getElementById(acId);
   if(v.length<2){ ac.style.display='none'; return; }
@@ -6907,11 +6909,20 @@ window.acReforcoQuad = function(inp, acId, key, tipoRef, semQ){
   const ms = ministros.filter(m=>normalizarBusca(m.nome).includes(v) && !jaEsc.has(m.nome)).slice(0,8);
   if(!ms.length){ ac.style.display='none'; return; }
   ac.style.display='block';
-  ac.innerHTML = ms.map(m=>`<div onmousedown="addMinReforcoQuad('${key}','${m.nome.replace(/'/g,"\'")}','${acId}','${semQ||''}')"
+  ac.innerHTML = ms.map(m=>`<div onmousedown="addMinReforcoQuad('${key}','${m.nome.replace(/'/g,"\'")}','${acId}','${semQ||''}','${hora||''}')"
     style="padding:9px 12px;cursor:pointer;font-size:13px" onmouseover="this.style.background='#fffdf0'" onmouseout="this.style.background='white'">${m.nome}</div>`).join('');
 };
 
-window.addMinReforcoQuad = function(key, nome, acId, semQ){
+window.addMinReforcoQuad = function(key, nome, acId, semQ, hora){
+  // ALERTA (v21.69.0): reforço é quem vem ALÉM da equipe — avisa se a pessoa já está na escala normal desta mesma missa
+  if(hora){
+    const _tp = document.getElementById('esc-tipo')?.value;
+    const _kEsc = _tp==='dom' ? `escala_dom_${getMesAtual()}` : `escala_sem_sem${document.getElementById('esc-sem')?.value||''}_${getMesAtual()}`;
+    if(((escalas[_kEsc]||{})[hora]?.ministros||[]).includes(nome)){
+      const ok = confirm(`⚠️ ATENÇÃO — Já está na escala normal\n\n${nome} já está escalado(a) como ministro normal na missa das ${hora}.\n\nReforço é quem vem ALÉM da equipe desta missa.\n\nDeseja colocá-lo(a) como reforço mesmo assim?`);
+      if(!ok){ const ac0=document.getElementById(acId); if(ac0) ac0.style.display='none'; return; }
+    }
+  }
   if(!reforcos[key]) reforcos[key]={ministros:[],responsavel:''};
   if(!reforcos[key].ministros) reforcos[key].ministros=[];
   const r = reforcos[key];
@@ -7217,6 +7228,17 @@ window.addMin = async function(key, hora, nome, acId){
       if(!ok){ if(acId){ const ac=document.getElementById(acId); if(ac) ac.style.display='none'; } return; }
       registrarLogEscala('excecao_domingo_semana', `${nome} escalado(a) em ${cruz} e em ${hora} (escala ${key})`);
       toast(`⚠️ Exceção registrada: ${nome.split(' ')[0]} no domingo e na semana`,'warn');
+    } }
+
+  // ALERTA (v21.69.0): já é REFORÇO desta mesma missa (semanal) — reforço e escala normal ao mesmo tempo não faz sentido
+  { const mSem = /^escala_sem_sem(\d+)_/.exec(key);
+    if(mSem){
+      const ids = hora==='12:00h' ? ['sab12'] : (hora==='18:00h' ? ['qui18','sab17'] : []);
+      const ehRef = ids.some(id=>{ const rd = reforcos[`reforco_${id}_${getMesAtual()}`]; return rd && _nomesRefFixo(rd, mSem[1]).includes(nome); });
+      if(ehRef){
+        const ok = confirm(`⚠️ ATENÇÃO — Já é reforço\n\n${nome} já está como REFORÇO na missa das ${hora} desta semana.\n\nDeseja escalá-lo(a) como ministro normal também?`);
+        if(!ok){ if(acId){ const ac=document.getElementById(acId); if(ac) ac.style.display='none'; } return; }
+      }
     } }
 
   // RESTRIÇÃO DE ESCALA imposta pela coordenação
@@ -10338,8 +10360,11 @@ window.finalizarEscalaSemanal = async function(){
           ministros: _organizarReforcosHorario(ordenados.flatMap(nome=>{
             const eraNormalNestaSemana = (escOriginal[hora]?.ministros||[]).includes(nome);
             const labels = mapaReforco.get(nome)||[];
-            if(!labels.length || eraNormalNestaSemana){
-              return [{ nome, isResp: nome===responsavel, isReforco: labels.length>0, isSoReforco:false, reforcoLabel: labels.join(' + ') }];
+            if(!labels.length) return [{ nome, isResp: nome===responsavel, isReforco:false, isSoReforco:false, reforcoLabel:'' }];
+            if(eraNormalNestaSemana){
+              // Normal nesta missa E reforço: aparece na lista normal E também em CADA quadro de reforço (igual à tela)
+              return [{ nome, isResp: nome===responsavel, isReforco:false, isSoReforco:false, reforcoLabel:'' },
+                      ...labels.map(lb=>({ nome, isResp:false, isReforco:true, isSoReforco:true, reforcoLabel: lb }))];
             }
             // só-reforço: uma linha em CADA evento em que a pessoa é reforço (nenhum nome some)
             return labels.map(lb=>({ nome, isResp: nome===responsavel, isReforco:true, isSoReforco:true, reforcoLabel: lb }));
