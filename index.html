@@ -149,7 +149,7 @@ const MES_ATUAL = `${_MESES_KEY_INIT[_hoje.getMonth()]}${_hoje.getFullYear()}`;
   }, true);
 })();
 
-const APP_VERSAO = '21.72.0';
+const APP_VERSAO = '21.73.0';
 // WhatsApp: por padrão abre pelo navegador (wa.me, que reaproveita a mesma aba). Se a Coordenação escolher "Windows",
 // abre direto no aplicativo WhatsApp para Windows (sem abas e sem recarregar).
 (function(){
@@ -7737,13 +7737,14 @@ async function _avEuTela(){
   const lista = (await _avEuLer()).sort((a,b)=>(b.fixado?1:0)-(a.fixado?1:0)||String(b.data||'').localeCompare(String(a.data||'')));
   const e = x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   _sugModal('modal-avisos-eumin', `
-    <h3 style="margin:0 0 4px;color:#085041">📣 Avisos para os ministros</h3>
-    <p style="font-size:12px;color:#777;margin:0 0 12px">Aparecem no app EuMinistro, com um alerta para quem ainda não leu.</p>
+    <h3 style="margin:0 0 4px;color:#085041">📣 Avisos, recados e normas</h3>
+    <p style="font-size:12px;color:#777;margin:0 0 12px">Aparecem no app EuMinistro, com um alerta para quem ainda não leu. Escolha onde o texto vai aparecer.</p>
+    <select id="avu-cat" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;margin-bottom:8px;box-sizing:border-box;background:#fff"><option value="aviso">📣 Aviso (aba Mais › Avisos)</option><option value="recado">📝 Recado da Coordenação (Normas e recados)</option><option value="norma">📜 Norma ou procedimento (Normas e recados)</option></select>
     <input id="avu-tit" placeholder="Título (ex.: Reunião geral)" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;margin-bottom:8px;box-sizing:border-box">
-    <textarea id="avu-txt" rows="4" placeholder="Escreva o aviso" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;box-sizing:border-box;font-family:inherit"></textarea>
+    <textarea id="avu-txt" rows="4" placeholder="Escreva o texto" style="width:100%;padding:11px;border:1.5px solid #ddd;border-radius:9px;font-size:14px;box-sizing:border-box;font-family:inherit"></textarea>
     <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0 12px"><input type="checkbox" id="avu-fix" style="width:18px;height:18px"> 📌 Fixar no topo</label>
-    <button onclick="avEuPublicar()" style="width:100%;padding:13px;border:none;border-radius:10px;background:#085041;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Publicar aviso</button>
-    <div style="margin-top:16px;max-height:34vh;overflow:auto">${lista.length?lista.map(a=>`<div style="border-top:1px solid #eee;padding:10px 0"><p style="margin:0;font-weight:700;font-size:14px">${a.fixado?'📌 ':''}${e(a.titulo||'Aviso')}</p><p style="margin:2px 0 6px;font-size:12px;color:#777">${a.data?String(a.data).slice(0,10).split('-').reverse().join('/'):''}</p><p style="margin:0 0 8px;font-size:13px;white-space:pre-wrap">${e(a.texto||'')}</p><button onclick="avEuFixar('${a.id}')" style="border:1px solid #c9a227;background:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;color:#7a5d00;cursor:pointer">${a.fixado?'Desafixar':'📌 Fixar'}</button> <button onclick="avEuApagar('${a.id}')" style="border:none;background:#fbeaea;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700;color:#A32D2D;cursor:pointer">Apagar</button></div>`).join(''):'<p style="font-size:13px;color:#999;text-align:center">Nenhum aviso publicado.</p>'}</div>
+    <button onclick="avEuPublicar()" style="width:100%;padding:13px;border:none;border-radius:10px;background:#085041;color:#fff;font-size:15px;font-weight:700;cursor:pointer">Publicar</button>
+    <div style="margin-top:16px;max-height:34vh;overflow:auto">${lista.length?lista.map(a=>`<div style="border-top:1px solid #eee;padding:10px 0"><p style="margin:0;font-weight:700;font-size:14px">${a.fixado?'📌 ':''}${e(a.titulo||'Aviso')} <span style="font-size:11px;font-weight:700;color:#7a5d00;background:#fff3cd;border-radius:8px;padding:2px 7px">${a.cat==='norma'?'Norma':a.cat==='recado'?'Recado':'Aviso'}</span></p><p style="margin:2px 0 6px;font-size:12px;color:#777">${a.data?String(a.data).slice(0,10).split('-').reverse().join('/'):''}</p><p style="margin:0 0 8px;font-size:13px;white-space:pre-wrap">${e(a.texto||'')}</p><button onclick="avEuFixar('${a.id}')" style="border:1px solid #c9a227;background:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;color:#7a5d00;cursor:pointer">${a.fixado?'Desafixar':'📌 Fixar'}</button> <button onclick="avEuApagar('${a.id}')" style="border:none;background:#fbeaea;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:700;color:#A32D2D;cursor:pointer">Apagar</button></div>`).join(''):'<p style="font-size:13px;color:#999;text-align:center">Nenhum aviso publicado.</p>'}</div>
     <button onclick="sugFecharModal('modal-avisos-eumin')" style="width:100%;margin-top:12px;padding:11px;border:1.5px solid #ddd;border-radius:10px;background:#fff;font-size:14px;font-weight:700;cursor:pointer">Fechar</button>`);
 }
 window.abrirAvisosEuMin = function(){ _avEuTela(); };
@@ -7752,8 +7753,8 @@ window.avEuPublicar = async function(){
   if(!tit || !txt){ toast('Escreva o título e o aviso.','warn'); return; }
   try{
     const lista = await _avEuLer();
-    lista.push({ id:'av'+Date.now().toString(36), titulo:tit, texto:txt, data:new Date().toISOString().slice(0,10), fixado:document.getElementById('avu-fix').checked });
-    await _avEuGravar(lista); toast('✓ Aviso publicado no EuMinistro','ok'); _avEuTela();
+    lista.push({ id:'av'+Date.now().toString(36), titulo:tit, texto:txt, data:new Date().toISOString().slice(0,10), fixado:document.getElementById('avu-fix').checked, cat:(document.getElementById('avu-cat')||{}).value||'aviso' });
+    await _avEuGravar(lista); toast('✓ Publicado no EuMinistro','ok'); _avEuTela();
   }catch(e){ toast('Não consegui publicar: '+(e.message||e),'err'); }
 };
 window.avEuFixar = async function(id){
@@ -22337,7 +22338,7 @@ input:focus,select:focus{outline:none;border-color:#1D9E75;box-shadow:0 0 0 3px 
     <button onclick="abrirEnvioEuMin()" style="width:100%;padding:12px;border:none;border-radius:9px;background:#25D366;color:white;font-size:14px;font-weight:700;cursor:pointer">📲 Enviar o link pessoal a cada ministro</button>
     <button onclick="euminEnviarLink()" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #25D366;border-radius:9px;background:white;color:#1ba34d;font-size:13.5px;font-weight:700;cursor:pointer">📤 Mandar o link geral (grupo)</button>
     <button onclick="euminCopiarLink()" style="width:100%;margin-top:8px;padding:11px;border:1.5px solid #c9a227;border-radius:9px;background:white;color:#7a5d00;font-size:13.5px;font-weight:700;cursor:pointer">🔗 Copiar o link</button>
-    <button onclick="abrirAvisosEuMin()" style="width:100%;margin-top:8px;padding:12px;border:none;border-radius:9px;background:#085041;color:white;font-size:14px;font-weight:700;cursor:pointer">📣 Avisos para os ministros</button>
+    <button onclick="abrirAvisosEuMin()" style="width:100%;margin-top:8px;padding:12px;border:none;border-radius:9px;background:#085041;color:white;font-size:14px;font-weight:700;cursor:pointer">📣 Avisos, recados e normas</button>
   </div>
   <div class="card" id="card-acessos" style="border:1.5px solid #e1f5ee">
     <p class="ct">👥 Acessos e Perfis</p>
