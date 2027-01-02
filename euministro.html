@@ -54,7 +54,7 @@ button{font-family:inherit;font-size:inherit;cursor:pointer}
 #splash .entrar{border:none;border-radius:40px;padding:14px 46px;font-size:19px;font-weight:800;color:#063b30;background:linear-gradient(180deg,#f8e9a6,#d9b23a);box-shadow:0 8px 26px rgba(0,0,0,.35);animation:pulsaBtn 2.4s ease-in-out infinite}
 #splash .instalar{border:1.5px solid rgba(243,220,138,.7);background:rgba(255,255,255,.08);color:#fff;border-radius:30px;padding:10px 24px;font-size:15.5px;font-weight:700}
 #splash .tempo{position:absolute;left:0;bottom:0;height:4px;width:0;background:linear-gradient(90deg,#d9b23a,#f8e9a6);box-shadow:0 0 12px 2px rgba(248,233,166,.7)}
-#splash.auto .tempo{animation:barra 6.5s linear forwards}
+#splash.auto .tempo{animation:barra 12s linear forwards}
 .fagulha{position:absolute;width:6px;height:6px;border-radius:50%;background:#f8e9a6;box-shadow:0 0 10px 3px rgba(248,233,166,.9);opacity:0;animation:brilha 3.4s ease-in-out infinite;pointer-events:none}
 .poeira{position:absolute;bottom:-12px;width:4px;height:4px;border-radius:50%;background:rgba(248,233,166,.95);box-shadow:0 0 8px 2px rgba(248,233,166,.55);opacity:0;animation:sobeP 9s linear infinite;pointer-events:none}
 @keyframes gira{to{transform:rotate(360deg)}}
@@ -297,7 +297,7 @@ async function deleteDoc(ref){ return viaRest(async()=>{ const r=await fetchT(`$
   async({F,db})=>{ await F.deleteDoc(F.doc(db,ref.col,ref.id)); }); }
 async function updateDoc(ref,data){ return viaRest(async()=>{ const mask=Object.keys(data).map(k=>'updateMask.fieldPaths='+encodeURIComponent(fp(k))).join('&'); const r=await fetchT(`${docUrl(ref)}?${mask}&${K}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:toFs(data).mapValue.fields})}); if(!r.ok) throw new Error('http '+r.status); },
   async({F,db})=>{ await F.updateDoc(F.doc(db,ref.col,ref.id),tsSdk(F,data)); }); }
-const VERSAO='1.2.3';
+const VERSAO='1.2.4';
 const MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const MES_NOME=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const DIA3=['dom','seg','ter','qua','qui','sex','sáb'];
@@ -351,7 +351,7 @@ $('bt-instalar-splash').onclick=instalar; mostraInstalar();
 if(!standalone()){ /* mostra o botão de instalar mesmo sem o aviso automático do navegador */ $('bt-instalar-splash').classList.remove('oculto'); }
 
 const ID_LINK=new URLSearchParams(location.search).get('m'), ID0=ID_LINK||ls.g('eumin_id');
-const TEMPO_SPLASH=6500;   // quem já tem acesso vê a abertura por 6,5 s (ou toca em Entrar)
+const TEMPO_SPLASH=12000;   // quem já tem acesso vê a abertura por 12 s (ou toca em Entrar)
 if(ID0) $('splash').classList.add('auto');
 /* Guarda o último resultado no aparelho: o app abre NA HORA com ele e atualiza por trás */
 function lerCache(id){ try{ const c=JSON.parse(ls.g('eumin_cache_'+id)||'null'); if(c&&c.m){ c.m.foto=ls.g('eumin_foto_'+id)||null; } return c; }catch(e){ return null; } }
